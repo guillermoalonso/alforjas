@@ -1,0 +1,68 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from alforjas import __version__
+from alforjas.api.routes import auth, health, photos, pois, trips
+from alforjas.core.config import get_settings
+from alforjas.core.errors import DomainError
+from alforjas.core.logging import RequestLogMiddleware, configure_logging, log
+from alforjas.db.session import dispose_engine
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    log.info("startup", version=__version__)
+    yield
+    await dispose_engine()
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    configure_logging(settings.log_level, settings.log_json)
+
+    app = FastAPI(
+        title="Alforjas API",
+        version=__version__,
+        lifespan=lifespan,
+        # La documentación interactiva solo en desarrollo: en producción no hay por qué enseñar la API.
+        docs_url="/api/docs" if settings.debug else None,
+        redoc_url=None,
+        openapi_url="/api/openapi.json" if settings.debug else None,
+    )
+
+    app.add_middleware(RequestLogMiddleware)
+    if settings.cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_origins,
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "PATCH", "DELETE"],
+            allow_headers=["Content-Type", "X-Request-ID"],
+            expose_headers=["X-Request-ID"],
+            max_age=600,
+        )
+
+    @app.exception_handler(DomainError)
+    async def _domain_error(_: Request, exc: DomainError) -> JSONResponse:
+        return JSONResponse({"detail": exc.message}, status_code=exc.status_code)
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+        first = exc.errors()[0] if exc.errors() else {}
+        field = ".".join(str(x) for x in first.get("loc", [])[1:]) or "petición"
+        return JSONResponse(
+            {"detail": f"Revisa el campo «{field}»: {first.get('msg', 'valor no válido')}."},
+            status_code=422,
+        )
+
+    for r in (health.router, auth.router, trips.router, photos.router, pois.router):
+        app.include_router(r)
+    return app
+
+
+app = create_app()

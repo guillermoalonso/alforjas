@@ -1,0 +1,51 @@
+"""Configuración: todo sale de variables de entorno (o de `.env` en local). Nunca del código."""
+
+from functools import lru_cache
+from typing import Annotated
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    # ── Infraestructura ──────────────────────────────────────────────
+    database_url: str = "postgresql+asyncpg://alforjas:alforjas@localhost:5432/alforjas"
+    data_dir: str = "./data"
+
+    # ── Seguridad ────────────────────────────────────────────────────
+    # `alforjas hash-password` genera este valor.
+    admin_password_hash: SecretStr
+    # Cadena aleatoria larga: `python -c "import secrets; print(secrets.token_urlsafe(48))"`
+    secret_key: SecretStr = Field(min_length=24)
+    session_hours: int = 24 * 7
+    cookie_secure: bool = True
+    # Solo si frontend y API van en subdominios distintos y quieres compartir la cookie (".tudominio.com").
+    cookie_domain: str | None = None
+    # Orígenes del frontend con permiso para llamar a la API con cookies. Separados por comas.
+    cors_origins: Annotated[list[str], NoDecode] = []
+
+    # ── Reglas del producto ──────────────────────────────────────────
+    min_km: float = 100.0
+    min_days: int = 2
+    default_tz: str = "Europe/Madrid"
+    max_upload_mb: int = 60
+    keep_photo_originals: bool = True
+
+    # ── Operación ────────────────────────────────────────────────────
+    log_level: str = "INFO"
+    log_json: bool = True
+    debug: bool = False
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def _split_origins(cls, v: object) -> object:
+        if isinstance(v, str):
+            return [o.strip().rstrip("/") for o in v.split(",") if o.strip()]
+        return v
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

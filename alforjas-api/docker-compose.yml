@@ -1,0 +1,48 @@
+# Entorno completo en local o en tu servidor: `docker compose up -d`
+# Todo es software libre y autoalojado: no hay ningún servicio de pago.
+
+services:
+  db:
+    # Postgres 17 con pgvector ya incluido (lo usaremos en la fase 4 para la búsqueda semántica).
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: alforjas
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-alforjas}
+      POSTGRES_DB: alforjas
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U alforjas -d alforjas"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    # Sin "ports": la BD solo es accesible desde la red interna de Compose.
+
+  # Aplica las migraciones y termina. La API no arranca hasta que esto acaba bien.
+  migrate:
+    build: .
+    command: ["alembic", "upgrade", "head"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://alforjas:${POSTGRES_PASSWORD:-alforjas}@db:5432/alforjas
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://alforjas:${POSTGRES_PASSWORD:-alforjas}@db:5432/alforjas
+      DATA_DIR: /data
+    volumes:
+      - ./data:/data
+    ports:
+      - "127.0.0.1:8000:8000"  # solo localhost: delante va Caddy u otro proxy con HTTPS
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+volumes:
+  pgdata:

@@ -1,0 +1,30 @@
+# syntax=docker/dockerfile:1
+# ── Etapa 1: instalar dependencias con uv (rápido y reproducible gracias a uv.lock) ──
+FROM python:3.13-slim AS build
+COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /usr/local/bin/uv
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
+WORKDIR /app
+
+# Primero solo las dependencias: esta capa se cachea mientras no cambie uv.lock.
+RUN --mount=type=cache,target=/root/.cache/uv \
+    --mount=type=bind,source=uv.lock,target=uv.lock \
+    --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
+    uv sync --frozen --no-dev --no-install-project
+
+COPY pyproject.toml uv.lock README.md alembic.ini ./
+COPY src ./src
+COPY migrations ./migrations
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev
+
+# ── Etapa 2: imagen final mínima, sin uv ni compiladores ─────────────────────
+FROM python:3.13-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH" DATA_DIR=/data
+WORKDIR /app
+RUN useradd --uid 1000 --create-home app && mkdir -p /data && chown app:app /data
+COPY --from=build --chown=app:app /app /app
+USER app
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')" || exit 1
+# Un único worker: el limitador de intentos vive en memoria (ver docs/adr/0002).
+CMD ["uvicorn", "alforjas.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]

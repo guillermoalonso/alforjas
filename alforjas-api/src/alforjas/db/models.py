@@ -1,0 +1,136 @@
+"""Esquema de la base de datos. Cualquier cambio aquí necesita una migración de Alembic."""
+
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import (
+    CheckConstraint,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    Numeric,
+    SmallInteger,
+    String,
+    Text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .base import Base, utcnow
+
+POI_KINDS = ("alojamiento", "comida", "actividad", "agua", "taller", "camping", "transporte", "otro")
+
+# Tipos JSONB: geometrías y perfiles se leen enteros y nunca se consultan por dentro,
+# así que una columna JSON es más simple que una tabla de puntos o PostGIS.
+JsonList = list[Any]
+
+
+class Trip(Base):
+    __tablename__ = "trip"
+    __table_args__ = (CheckConstraint("rating BETWEEN 1 AND 5", name="rating_range"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text, default="")
+    region: Mapped[str] = mapped_column(String(200), default="")
+    bike: Mapped[str] = mapped_column(String(200), default="")
+    tags: Mapped[str] = mapped_column(String(500), default="")
+    rating: Mapped[int | None] = mapped_column(SmallInteger)
+    color: Mapped[str] = mapped_column(String(7), default="#2F4858")
+    distance_km: Mapped[float] = mapped_column(Float, default=0)
+    elevation_gain_m: Mapped[float] = mapped_column(Float, default=0)
+    days: Mapped[int] = mapped_column(Integer, default=1)
+    start_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    end_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # [[km, altitud, lat, lon], ...] cada ~300 m — perfil interactivo de la ficha
+    profile: Mapped[JsonList] = mapped_column(JSONB, default=list)
+    # [[km, altitud], ...] ~160 puntos — silueta de la portada
+    profile_overview: Mapped[JsonList] = mapped_column(JSONB, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    stages: Mapped[list["Stage"]] = relationship(
+        back_populates="trip", order_by="Stage.position", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class Stage(Base):
+    """Un GPX dentro de un viaje (normalmente, un día)."""
+
+    __tablename__ = "stage"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    trip_id: Mapped[int] = mapped_column(ForeignKey("trip.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String(300), default="")
+    source_filename: Mapped[str] = mapped_column(String(300), default="")
+    distance_km: Mapped[float] = mapped_column(Float, default=0)
+    elevation_gain_m: Mapped[float] = mapped_column(Float, default=0)
+    start_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    end_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    start_km: Mapped[float] = mapped_column(Float, default=0)
+    geometry_detail: Mapped[JsonList] = mapped_column(JSONB)  # simplificada a ~5 m
+    geometry_overview: Mapped[JsonList] = mapped_column(JSONB)  # simplificada a ~60 m
+
+    trip: Mapped[Trip] = relationship(back_populates="stages")
+
+
+class StageTrack(Base):
+    """Traza completa con horas, en tabla aparte para no cargarla al listar.
+
+    Solo se lee para ubicar fotos por la hora (y, más adelante, para el asistente).
+    """
+
+    __tablename__ = "stage_track"
+
+    stage_id: Mapped[int] = mapped_column(ForeignKey("stage.id", ondelete="CASCADE"), primary_key=True)
+    points: Mapped[JsonList] = mapped_column(JSONB)  # [[[lat, lon, ele, epoch], ...], ...] por segmento
+
+
+class Photo(Base):
+    __tablename__ = "photo"
+    __table_args__ = (
+        CheckConstraint(
+            "location_source IS NULL OR location_source IN ('exif', 'track', 'manual')",
+            name="location_source",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    trip_id: Mapped[int] = mapped_column(ForeignKey("trip.id", ondelete="CASCADE"), index=True)
+    storage_key: Mapped[str] = mapped_column(String(64), unique=True)
+    original_name: Mapped[str] = mapped_column(String(255), default="")
+    original_ext: Mapped[str] = mapped_column(String(8), default=".jpg")
+    has_original: Mapped[bool] = mapped_column(default=True)
+    caption: Mapped[str] = mapped_column(String(2000), default="")
+    lat: Mapped[float | None] = mapped_column(Float)
+    lon: Mapped[float | None] = mapped_column(Float)
+    location_source: Mapped[str | None] = mapped_column(String(10))
+    taken_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    width: Mapped[int] = mapped_column(Integer, default=0)
+    height: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Poi(Base):
+    __tablename__ = "poi"
+    __table_args__ = (
+        CheckConstraint(f"kind IN {POI_KINDS!r}", name="kind"),
+        CheckConstraint("rating BETWEEN 1 AND 5", name="rating_range"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    trip_id: Mapped[int] = mapped_column(ForeignKey("trip.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20), default="otro")
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text, default="")
+    lat: Mapped[float] = mapped_column(Float)
+    lon: Mapped[float] = mapped_column(Float)
+    day: Mapped[date | None] = mapped_column(Date)
+    cost: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))  # dinero: nunca float
+    url: Mapped[str] = mapped_column(String(1000), default="")
+    rating: Mapped[int | None] = mapped_column(SmallInteger)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

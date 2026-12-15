@@ -1,0 +1,49 @@
+# CLAUDE.md
+
+Instrucciones para asistentes de código (Claude Code, Codex, Cursor, Copilot…) que trabajen en este
+repositorio. También sirve a personas: resume cómo está hecho y qué se espera de un cambio.
+
+## Qué es
+
+API de Alforjas (FastAPI, Python 3.13, Postgres): viajes en bici a partir de GPX, fotos ubicadas por
+EXIF o por la hora, y paradas. El frontend vive en otro repositorio (`alforjas-web`) y el contrato está
+en su `CONTRATO_API.md`; aquí se refleja en `src/alforjas/schemas.py`.
+
+## Restricción que no se negocia
+
+**Cero coste.** No añadas dependencias, APIs ni servicios de pago (LLMs comerciales, bases
+vectoriales gestionadas, SaaS de observabilidad…). La IA es local con Ollama (ver `docs/adr/0003`).
+
+## Comandos
+
+- `make check`: lint + tipos + tests. Tiene que pasar antes de dar un cambio por terminado.
+- `make test` necesita Postgres en `TEST_DATABASE_URL` (por defecto `localhost:5432/alforjas_test`).
+- `make migration m="..."` genera una migración; revísala siempre a mano antes de aceptarla.
+
+## Arquitectura
+
+```
+api/       HTTP. Sin lógica de negocio: valida, inyecta y llama a un servicio.
+services/  Casos de uso. No importan nada de FastAPI. Lanzan errores de core/errors.py.
+domain/    Funciones puras. Sin BD, red ni ficheros.
+db/        Modelos SQLAlchemy 2 async. Esquema solo vía Alembic, nunca create_all.
+core/      Configuración (Settings), seguridad, logs, errores.
+```
+
+## Reglas
+
+- Mensajes para la persona usuaria: en español, concretos y diciendo qué hacer
+  («Sube como máximo 10 ficheros a la vez», no «Bad request»).
+- Toda ruta nueva exige sesión (`dependencies=[Owner]`) salvo que un ADR diga lo contrario.
+- CPU pesada (GPX, imágenes) en `asyncio.to_thread`.
+- Dinero en `Decimal`/`Numeric`. Fechas siempre con zona horaria (UTC en la BD).
+- Nada de secretos en código ni en logs. Toda configuración por `Settings`.
+- Cada cambio de comportamiento lleva su test. Los tests de API van contra Postgres real.
+- Decisiones de arquitectura nuevas: `docs/adr/NNNN-titulo.md`.
+- Commits con *conventional commits* (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`).
+
+## Al terminar un cambio
+
+1. `make check` en verde.
+2. Si cambia el contrato con el frontend, actualiza `schemas.py` y avisa en el PR.
+3. Resume en el PR qué cambió, por qué y cómo se ha probado.
