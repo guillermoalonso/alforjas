@@ -10,7 +10,7 @@ aparece es opcional: tus tokens de Claude si usas Claude Code como asistente de 
 | Fase | Qué se construye | Requisito de la oferta |
 |---|---|---|
 | **1. API base** ✅ | FastAPI asíncrono por capas, Postgres, Alembic, auth, tests contra BD real, Docker | Python + APIs REST + FastAPI · Docker · Git |
-| **2. CI/CD** | GitHub Actions: lint, tipos, tests con Postgres de servicio, build multi-arquitectura (amd64 + arm64 para la Pi), imagen en GHCR, escaneo de vulnerabilidades con Trivy | Pipelines CI/CD · cultura DevOps |
+| **2. CI/CD** ✅ | GitHub Actions: lint, tipos, tests con Postgres de servicio, build multi-arquitectura (amd64 + arm64 para la Pi), imagen en GHCR, escaneo de vulnerabilidades con Trivy | Pipelines CI/CD · cultura DevOps |
 | **3. LLM local** | Ollama en Compose, capa de proveedor detrás de un `Protocol`, borrador de crónica de etapa con salida estructurada (JSON validado con Pydantic), *prompt engineering*, evals mínimas | Consumo de APIs de LLMs · modelos open source · prompt engineering |
 | **4. RAG** | Embeddings locales (`nomic-embed-text`), pgvector con índice HNSW, *chunking* de diarios y paradas, búsqueda híbrida (vector + texto completo de Postgres) | Arquitecturas RAG · bases de datos vectoriales |
 | **5. Agente** | Bucle de *tool use* escrito a mano (para entenderlo) y la misma lógica en LangGraph (para comparar), herramientas de solo lectura sobre tus viajes, *streaming* por SSE | Orquestación de agentes · LangGraph |
@@ -69,3 +69,74 @@ src/alforjas/
    mientras se están subiendo sus fotos? ¿Qué devuelve la API y qué queda en el disco? Escribe el test
    que lo demuestre y arréglalo para que responda un 404 claro.
 4. **Cobertura.** Añade `pytest-cov` y descubre qué ramas de `domain/gpx.py` no se prueban.
+
+---
+
+## Fase 2 · CI/CD
+
+### Qué hay
+
+```
+.github/
+  workflows/
+    api.yml       lint + tipos + migraciones + tests (Postgres de servicio) → imagen de la API
+    web.yml       npm ci + build (incluye TypeScript)                       → imagen del frontend
+    _docker.yml   reutilizable: construir amd64 → Trivy → publicar amd64+arm64 en GHCR
+  dependabot.yml  PRs semanales: Actions, uv, npm e imágenes base de los Dockerfile
+```
+
+Qué ocurre y cuándo:
+
+| Evento | Calidad | Imagen |
+|---|---|---|
+| PR que toca `alforjas-api/` | `api.yml` | se construye (amd64) y se escanea, **no se publica** |
+| PR que toca `alforjas-web/` | `web.yml` | ídem |
+| Push a `main` | el que corresponda por rutas | se publica `main` y `sha-abc1234` |
+| Etiqueta `v1.2.3` | ambos | se publican `1.2.3`, `1.2`, `latest` y `sha-abc1234` (API y web a la vez) |
+
+### Ponerlo en marcha (pasos manuales en GitHub)
+
+1. Sube una rama y abre un PR: los workflows se ejecutan solos en la pestaña **Actions**.
+2. **Paquetes.** La primera publicación crea el paquete en GHCR como *privado*. Compruébalo en tu perfil →
+   Packages. Si el repositorio es privado, para hacer `docker pull` desde la Pi necesitarás
+   `docker login ghcr.io` con un *personal access token* con permiso `read:packages`.
+3. **Variables del frontend** (opcional): *Settings → Secrets and variables → Actions → Variables*:
+   `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_MIN_KM`, `NEXT_PUBLIC_MIN_DAYS`. Sin ellas, la imagen usa los
+   valores por defecto del Dockerfile (API en el mismo origen, 100 km, 2 días).
+4. **Protección de rama** (cuando quieras): *Settings → Branches* → exigir PR y los checks. Lee antes la
+   trampa de los filtros de rutas en el [ADR 0004](adr/0004-ci-cd-con-github-actions.md).
+
+### Decisiones que conviene entender (y saber defender en una entrevista)
+
+1. **El CI no inventa nada: repite lo que haces en local.** Llama a `make lint`, `make types`, `make test`.
+   Si el CI y tu máquina divergen, uno de los dos está mal; así hay una sola definición de «verde».
+2. **Tests contra Postgres de servicio, no contra un doble.** Misma razón que en la fase 1, ahora en la nube.
+3. **`alembic check`.** Convierte la regla «el esquema solo cambia con migraciones» en algo que un
+   robot hace cumplir en cada PR.
+4. **Fallar pronto y barato.** El build amd64 (con caché) y el escaneo van antes del build arm64, que
+   es el lento porque se emula con QEMU. Una imagen vulnerable nunca llega al registro.
+5. **Permisos mínimos y sin secretos.** El `GITHUB_TOKEN` del job basta para publicar en GHCR y solo el
+   job de imágenes puede escribir paquetes.
+6. **Actions fijadas por SHA.** Una etiqueta (`@v4`) se puede reescribir; un SHA no. Es una defensa
+   contra ataques a la cadena de suministro, y hubo uno contra la propia Action de Trivy.
+7. **Un workflow reutilizable** (`workflow_call`) en vez de copiar y pegar 100 líneas en dos ficheros.
+
+### Para practicar
+
+1. **Rompe el pipeline a propósito.** En una rama: (a) cambia un tipo para que `mypy` falle; (b) añade una
+   columna a un modelo sin migración; (c) deja `uv.lock` desactualizado. Observa qué job falla en cada caso,
+   cómo se lee el error y cuánto tardas en entender qué pasó solo con el log.
+2. **Caché.** Ejecuta dos veces el mismo PR y compara tiempos. Busca en el log `Cache restored` (uv) y
+   `CACHED` (Docker). ¿Qué cambio en el repositorio invalidaría cada caché?
+3. **Trivy.** Baja la salida de un escaneo y elige un CVE: ¿en qué paquete está, qué versión lo arregla y
+   quién debe actualizarlo (tú o la imagen base)? Después razona cuándo sería legítimo un `.trivyignore`.
+4. **Release.** `git tag v0.1.0 && git push origin v0.1.0`. Comprueba qué etiquetas aparecen en GHCR y
+   ejecuta `docker buildx imagetools inspect ghcr.io/<tu-usuario>/alforjas-api:0.1.0` para ver las dos
+   arquitecturas en un solo nombre.
+5. **Prueba de humo en arm64.** Pillow-HEIF y asyncpg son extensiones nativas, lo primero que se rompe en una
+   Pi. Añade a `_docker.yml` un paso que construya arm64 con `load: true` y ejecute
+   `python -c "import alforjas.main"` en esa imagen (necesitarás pasar `SECRET_KEY` y
+   `ADMIN_PASSWORD_HASH` con `-e`). ¿Compensa lo que tarda?
+6. **Medir antes de optimizar.** Si el build arm64 del frontend es muy lento, mira si `next build` puede
+   ejecutarse en la plataforma nativa del runner (`FROM --platform=$BUILDPLATFORM`) y qué habría que
+   comprobar para saber que el resultado funciona igual en arm64.

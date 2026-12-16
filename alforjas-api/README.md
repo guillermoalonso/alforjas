@@ -40,6 +40,18 @@ en `127.0.0.1:8000`. Delante pon Caddy (o el proxy que uses) con HTTPS.
 make check   # ruff (lint + formato) · mypy estricto · pytest contra Postgres
 ```
 
+[![API](https://github.com/guillermoalonso/alforjas/actions/workflows/api.yml/badge.svg)](https://github.com/guillermoalonso/alforjas/actions/workflows/api.yml)
+
+GitHub Actions ejecuta lo mismo en cada PR (más `alembic check`, que falla si falta una migración) y
+construye la imagen para amd64 y arm64, la escanea con Trivy y la publica en GHCR al fusionar en `main`.
+Los workflows están en [`.github/workflows`](../.github/workflows); el porqué, en
+[ADR 0004](docs/adr/0004-ci-cd-con-github-actions.md).
+
+```bash
+docker pull ghcr.io/guillermoalonso/alforjas-api:main     # la rama principal
+docker pull ghcr.io/guillermoalonso/alforjas-api:1.0.0    # una versión (tag v1.0.0)
+```
+
 ## Estructura
 
 ```

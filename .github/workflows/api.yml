@@ -1,0 +1,103 @@
+# CI de la API: hace en la nube lo mismo que `make check` en tu máquina, y luego construye la imagen.
+# Solo se lanza si cambia algo de la API (o de estos workflows): el frontend tiene el suyo (web.yml).
+name: API
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"] # las etiquetas de versión ignoran el filtro `paths`: publican API y web a la vez
+    paths:
+      - "alforjas-api/**"
+      - ".github/workflows/api.yml"
+      - ".github/workflows/_docker.yml"
+  pull_request:
+    paths:
+      - "alforjas-api/**"
+      - ".github/workflows/api.yml"
+      - ".github/workflows/_docker.yml"
+  workflow_dispatch:
+
+# Una ejecución por rama/PR. Si empujas otra vez a un PR, la anterior se cancela;
+# en main y en tags no, para no abortar una publicación a medias.
+concurrency:
+  group: api-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Mínimo privilegio: el token solo lee. Cada job pide lo que de verdad necesita.
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Lint, tipos y tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: alforjas-api
+    env:
+      # Falla si uv.lock no está al día con pyproject.toml (en vez de resolver en silencio otra vez).
+      UV_LOCKED: "1"
+      TEST_DATABASE_URL: postgresql+asyncpg://alforjas:alforjas@localhost:5432/alforjas_test
+    # El mismo motor que en producción (Postgres 17 + pgvector), no SQLite: ver docs/adr/0001.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: alforjas
+          POSTGRES_PASSWORD: alforjas
+          POSTGRES_DB: alforjas_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U alforjas -d alforjas_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalar uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.33" # misma serie 0.11 que el Dockerfile
+          working-directory: alforjas-api
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      # Python 3.13 sale de .python-version; uv lo descarga si el runner no lo trae.
+      - name: Instalar dependencias
+        run: uv sync
+
+      - name: Lint (ruff)
+        run: make lint
+
+      - name: Tipos (mypy)
+        run: make types
+
+      # Falla si cambiaste un modelo y olvidaste generar la migración.
+      - name: Esquema al día con las migraciones
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+        run: |
+          uv run alembic upgrade head
+          uv run alembic check
+
+      - name: Tests
+        run: make test
+
+  docker:
+    name: Imagen Docker
+    needs: quality
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/_docker.yml
+    with:
+      context: alforjas-api
+      image-name: alforjas-api
+      # Se publica al hacer push a main o a un tag; en PRs solo se construye y se escanea.
+      publish: ${{ github.event_name == 'push' }}

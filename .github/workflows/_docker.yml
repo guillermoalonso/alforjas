@@ -1,0 +1,135 @@
+# Workflow reutilizable: construye una imagen, la escanea con Trivy y, si se pide, la publica en GHCR.
+# Lo llaman api.yml y web.yml (ver docs/adr/0004). El guion bajo indica "no se lanza solo".
+#
+# Orden pensado para fallar rápido y barato:
+#   1. Build amd64 (rápido, con caché)   → si el Dockerfile está roto, se sabe en minutos.
+#   2. Trivy sobre esa imagen            → si hay una vulnerabilidad grave, no se publica nada.
+#   3. Build amd64 + arm64 y push        → solo si se pidió publicar; reutiliza las capas del paso 1.
+name: Docker (reutilizable)
+
+on:
+  workflow_call:
+    inputs:
+      context:
+        description: Carpeta con el Dockerfile (p. ej. alforjas-api).
+        type: string
+        required: true
+      image-name:
+        description: Nombre de la imagen en GHCR, en minúsculas (p. ej. alforjas-api).
+        type: string
+        required: true
+      publish:
+        description: Si es true, sube la imagen multi-arquitectura a GHCR.
+        type: boolean
+        default: false
+      build-args:
+        description: Argumentos de build, uno por línea (CLAVE=valor).
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Construir, escanear y publicar
+    runs-on: ubuntu-24.04
+    # Con arm64 emulado (QEMU) un build puede tardar mucho más: margen amplio, pero con tope.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write # solo se usa al publicar; en PRs de forks GitHub lo rebaja a lectura
+    env:
+      IMAGE_NAME: ${{ inputs.image-name }}
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # QEMU permite construir arm64 (la Raspberry Pi) en un runner amd64. Solo hace falta al publicar.
+      - name: Preparar emulación arm64
+        if: inputs.publish
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+
+      - name: Preparar Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # GHCR exige minúsculas y el nombre del propietario puede llevar mayúsculas.
+      - name: Calcular el nombre de la imagen
+        id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
+
+      # Etiquetas: `main` (rama), `1.2.3` y `1.2` (tags v1.2.3), `latest` (último tag de versión)
+      # y `sha-abc1234` (inmutable: la que conviene desplegar). También añade las etiquetas OCI,
+      # entre ellas `image.source`, que enlaza el paquete con este repositorio en GitHub.
+      - name: Calcular etiquetas
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ steps.name.outputs.image }}
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,format=short
+
+      - name: Construir (amd64) para escanear
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ inputs.context }}
+          platforms: linux/amd64
+          load: true
+          tags: scan/${{ inputs.image-name }}:ci
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: ${{ inputs.build-args }}
+          cache-from: type=gha,scope=${{ inputs.image-name }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.image-name }}
+
+      # Falla si hay vulnerabilidades CRITICAL o HIGH que ya tengan arreglo publicado
+      # (ignore-unfixed: si no hay parche, no hay nada que hacer y bloquear no sirve de nada).
+      - name: Escanear vulnerabilidades (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan/${{ inputs.image-name }}:ci
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          vuln-type: os,library
+          exit-code: "1"
+
+      - name: Iniciar sesión en GHCR
+        if: inputs.publish
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }} # token efímero del job: no hay que crear ningún secreto
+
+      - name: Publicar (amd64 + arm64)
+        if: inputs.publish
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ inputs.context }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: ${{ inputs.build-args }}
+          cache-from: type=gha,scope=${{ inputs.image-name }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.image-name }}
+
+      - name: Resumen
+        if: inputs.publish
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          {
+            echo "### Imagen publicada (linux/amd64, linux/arm64)"
+            echo
+            echo '```'
+            echo "$TAGS"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

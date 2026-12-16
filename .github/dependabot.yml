@@ -1,0 +1,57 @@
+# Dependabot abre PRs para actualizar dependencias y Actions; el CI de esos PRs dice si es seguro.
+# Es gratuito. Con las Actions fijadas por SHA (ver docs/adr/0004) es la única forma práctica de
+# mantenerlas al día sin perder la garantía de que cada versión está revisada.
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "chore"
+      include: scope
+
+  - package-ecosystem: uv
+    directory: /alforjas-api
+    schedule:
+      interval: weekly
+    groups:
+      python-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "chore"
+      include: scope
+
+  - package-ecosystem: npm
+    directory: /alforjas-web
+    schedule:
+      interval: weekly
+    groups:
+      node-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "chore"
+      include: scope
+
+  # Imágenes base de los Dockerfiles (python, node, uv).
+  - package-ecosystem: docker
+    directory: /alforjas-api
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore"
+      include: scope
+
+  - package-ecosystem: docker
+    directory: /alforjas-web
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore"
+      include: scope

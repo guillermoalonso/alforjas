@@ -19,6 +19,8 @@ vectoriales gestionadas, SaaS de observabilidad…). La IA es local con Ollama (
 - `make check`: lint + tipos + tests. Tiene que pasar antes de dar un cambio por terminado.
 - `make test` necesita Postgres en `TEST_DATABASE_URL` (por defecto `localhost:5432/alforjas_test`).
 - `make migration m="..."` genera una migración; revísala siempre a mano antes de aceptarla.
+- El CI (`.github/workflows/`) repite `make check` en cada PR y añade `alembic check`: si cambias un
+  modelo sin su migración, falla. Ver `docs/adr/0004`.
 
 ## Arquitectura
 
@@ -41,6 +43,9 @@ core/      Configuración (Settings), seguridad, logs, errores.
 - Cada cambio de comportamiento lleva su test. Los tests de API van contra Postgres real.
 - Decisiones de arquitectura nuevas: `docs/adr/NNNN-titulo.md`.
 - Commits con *conventional commits* (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`).
+- En los workflows, las Actions de terceros se fijan por SHA de commit con la versión en un comentario
+  (`uses: owner/action@<sha> # v1.2.3`), nunca por etiqueta. Dependabot las actualiza.
+- Los workflows piden permisos mínimos (`permissions: contents: read`) y solo elevan el job que lo necesite.
 
 ## Al terminar un cambio
 

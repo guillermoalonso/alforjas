@@ -1,0 +1,74 @@
+# CI del frontend: instala, compila (incluye el chequeo de tipos de TypeScript) y construye la imagen.
+# Solo se lanza si cambia algo del frontend (o de estos workflows): la API tiene el suyo (api.yml).
+name: Web
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"] # las etiquetas de versión ignoran el filtro `paths`: publican API y web a la vez
+    paths:
+      - "alforjas-web/**"
+      - ".github/workflows/web.yml"
+      - ".github/workflows/_docker.yml"
+  pull_request:
+    paths:
+      - "alforjas-web/**"
+      - ".github/workflows/web.yml"
+      - ".github/workflows/_docker.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Tipos y build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: alforjas-web
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalar Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22 # el mismo que el Dockerfile
+          cache: npm
+          cache-dependency-path: alforjas-web/package-lock.json
+
+      # `ci` instala exactamente lo que dice package-lock.json y falla si no coincide con package.json.
+      - name: Instalar dependencias
+        run: npm ci
+
+      # `next build` ya ejecuta TypeScript: un error de tipos rompe el build.
+      - name: Build de producción
+        run: npm run build
+
+  docker:
+    name: Imagen Docker
+    needs: quality
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/_docker.yml
+    with:
+      context: alforjas-web
+      image-name: alforjas-web
+      publish: ${{ github.event_name == 'push' }}
+      # NEXT_PUBLIC_* se incrustan en el JavaScript al compilar (ver docs/adr/0004).
+      # Configúralas en Settings → Secrets and variables → Actions → Variables (no son secretos).
+      build-args: |
+        NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL }}
+        NEXT_PUBLIC_MIN_KM=${{ vars.NEXT_PUBLIC_MIN_KM || '100' }}
+        NEXT_PUBLIC_MIN_DAYS=${{ vars.NEXT_PUBLIC_MIN_DAYS || '2' }}
