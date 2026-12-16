@@ -62,7 +62,7 @@ no tiene altitud, devuelve `[]`: la interfaz muestra un aviso en lugar del perfi
 ### `POST /api/trips/import`
 
 `multipart/form-data` con `files` (uno o varios `.gpx`) y `title`. Devuelve `TripSummary`.
-Si no cumple el criterio (más de 100 km o 2 días o más), responde `422` con un `detail` legible,
+Si no cumple el criterio (más de 40 km o 2 días o más), responde `422` con un `detail` legible,
 que se muestra tal cual. El frontend ya calcula una vista previa en el navegador, así que
 `dry_run` es opcional.
 
