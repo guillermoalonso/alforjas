@@ -189,7 +189,7 @@ export default function Stops({
               {list.map((p) => {
                 const k = KINDS[p.kind] ?? KINDS.otro;
                 return (
-                  <li key={p.id} className="stop">
+                  <li key={p.id} className="stop" id={`parada-${p.id}`}>
                     <span className="stop-badge" style={{ background: k.color }} title={k.label}>
                       <Icon name={k.icon} size={17} />
                     </span>

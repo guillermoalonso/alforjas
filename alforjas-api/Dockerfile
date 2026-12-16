@@ -16,6 +16,13 @@ COPY src ./src
 COPY migrations ./migrations
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev
 
+# ── Modelo de embeddings ─────────────────────────────────────────────────────
+# Va dentro de la imagen (~125 MB): arranca sin red y es siempre el mismo. $BUILDPLATFORM porque los
+# ficheros no dependen de la arquitectura y así no se descargan bajo emulación.
+FROM --platform=$BUILDPLATFORM python:3.13-slim AS model
+COPY scripts/download_model.py /tmp/
+RUN python /tmp/download_model.py /models
+
 # ── Etapa 2: imagen final mínima, sin uv ni compiladores ─────────────────────
 FROM python:3.13-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH" DATA_DIR=/data
@@ -27,6 +34,7 @@ ARG APT_SNAPSHOT=""
 RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/* \
     && /usr/local/bin/python -m pip uninstall -y pip
 RUN useradd --uid 1000 --create-home app && mkdir -p /data && chown app:app /data
+COPY --from=model /models /app/models
 COPY --from=build --chown=app:app /app /app
 USER app
 EXPOSE 8000

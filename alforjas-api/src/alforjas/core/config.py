@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     # ── Infraestructura ──────────────────────────────────────────────
     database_url: str = "postgresql+asyncpg://alforjas:alforjas@localhost:5432/alforjas"
     data_dir: str = "./data"
+    # Modelo de embeddings para la búsqueda (`make model` lo descarga aquí).
+    embedding_model_dir: str = "./models"
 
     # ── Seguridad ────────────────────────────────────────────────────
     # `alforjas hash-password` genera este valor.

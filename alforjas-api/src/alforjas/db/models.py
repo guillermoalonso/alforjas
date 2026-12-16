@@ -4,20 +4,25 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     CheckConstraint,
+    Computed,
     Date,
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     SmallInteger,
     String,
     Text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from alforjas.embeddings import EMBEDDING_DIM
 
 from .base import Base, utcnow
 
@@ -134,3 +139,35 @@ class Poi(Base):
     url: Mapped[str] = mapped_column(String(1000), default="")
     rating: Mapped[int | None] = mapped_column(SmallInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SearchChunk(Base):
+    """Fragmento indexado para la búsqueda: de la ficha y el diario (`poi_id` nulo) o de una parada.
+
+    Es un derivado de `trip` y `poi`: se puede rehacer entero con `alforjas reindex`.
+    """
+
+    __tablename__ = "search_chunk"
+    __table_args__ = (
+        Index("ix_search_chunk_tsv", "tsv", postgresql_using="gin"),
+        Index(
+            "ix_search_chunk_embedding",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    trip_id: Mapped[int] = mapped_column(ForeignKey("trip.id", ondelete="CASCADE"), index=True)
+    poi_id: Mapped[int | None] = mapped_column(ForeignKey("poi.id", ondelete="CASCADE"), index=True)
+    heading: Mapped[str] = mapped_column(String(200))
+    content: Mapped[str] = mapped_column(Text)  # lo que se enseña como fragmento
+    # Palabras que ayudan a encontrarlo pero no se enseñan (para qué sirve cada tipo de parada).
+    keywords: Mapped[str] = mapped_column(String(100), default="")
+    # Nulo si el modelo no estaba disponible al guardar: ese fragmento solo se encuentra por palabras.
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
+    tsv: Mapped[str] = mapped_column(
+        TSVECTOR,
+        Computed("to_tsvector('spanish', heading || ' ' || keywords || ' ' || content)", persisted=True),
+    )

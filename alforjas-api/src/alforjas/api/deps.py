@@ -10,6 +10,7 @@ from alforjas.core.config import Settings, get_settings
 from alforjas.core.errors import BadInput
 from alforjas.core.security import COOKIE_NAME, LoginRateLimiter, SessionSigner
 from alforjas.db.session import get_session
+from alforjas.embeddings import Embedder, OnnxEmbedder
 from alforjas.storage import LocalStorage, Storage
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
@@ -26,6 +27,18 @@ def get_storage(settings: SettingsDep) -> Storage:
 
 
 StorageDep = Annotated[Storage, Depends(get_storage)]
+
+
+@lru_cache
+def _embedder(model_dir: str) -> OnnxEmbedder:
+    return OnnxEmbedder(model_dir)
+
+
+def get_embedder(settings: SettingsDep) -> Embedder:
+    return _embedder(settings.embedding_model_dir)
+
+
+EmbedderDep = Annotated[Embedder, Depends(get_embedder)]
 
 
 def get_signer(settings: SettingsDep) -> SessionSigner:

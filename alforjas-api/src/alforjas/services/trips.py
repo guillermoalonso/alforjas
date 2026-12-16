@@ -11,6 +11,7 @@ from alforjas.core.config import Settings
 from alforjas.core.errors import NotEligible, NotFound
 from alforjas.db.models import Photo, Poi, Stage, StageTrack, Trip
 from alforjas.domain import gpx
+from alforjas.embeddings import Embedder
 from alforjas.schemas import (
     ImportSummary,
     StageOut,
@@ -23,6 +24,7 @@ from alforjas.schemas import (
 from alforjas.storage import Storage
 
 from . import photos as photo_service
+from . import search as search_service
 from .pois import poi_out
 
 
@@ -61,7 +63,11 @@ async def preview(files: Sequence[tuple[str, bytes]], settings: Settings) -> Imp
 
 
 async def import_trip(
-    session: AsyncSession, files: Sequence[tuple[str, bytes]], title: str, settings: Settings
+    session: AsyncSession,
+    files: Sequence[tuple[str, bytes]],
+    title: str,
+    settings: Settings,
+    embedder: Embedder,
 ) -> TripSummary:
     a = await asyncio.to_thread(_analyze_files, files, settings)
     if not a.eligible:
@@ -101,6 +107,7 @@ async def import_trip(
     await session.flush()  # ya tenemos ids de etapa
     for stage, t in zip(trip.stages, a.tracks, strict=True):
         session.add(StageTrack(stage_id=stage.id, points=[[list(p) for p in seg] for seg in t.segments]))
+    await search_service.index_trip(session, embedder, trip)
     await session.commit()
     return TripSummary.model_validate(trip)
 
@@ -162,12 +169,17 @@ async def get_trip(session: AsyncSession, trip_id: int) -> TripDetail:
     )
 
 
-async def update_trip(session: AsyncSession, trip_id: int, data: TripUpdate) -> TripSummary:
+async def update_trip(
+    session: AsyncSession, trip_id: int, data: TripUpdate, embedder: Embedder
+) -> TripSummary:
     trip = await _get(session, trip_id)
-    for k, v in data.model_dump(exclude_unset=True).items():
+    changes = data.model_dump(exclude_unset=True)
+    for k, v in changes.items():
         if v is None and k != "rating":
             continue  # null en un campo de texto = no tocarlo
         setattr(trip, k, v)
+    if changes.keys() & {"title", "description", "region", "tags", "bike"}:
+        await search_service.index_trip(session, embedder, trip)
     await session.commit()
     return TripSummary.model_validate(trip)
 

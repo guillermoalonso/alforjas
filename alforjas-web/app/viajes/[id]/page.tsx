@@ -49,6 +49,14 @@ function Trip() {
       .catch((e) => setError(e.message));
   }, [id]);
 
+  // Desde la búsqueda se llega con #parada-N: la lista no existe hasta que carga el viaje.
+  useEffect(() => {
+    const stop = trip && /^#parada-\d+$/.test(window.location.hash) && document.querySelector(window.location.hash);
+    if (!stop) return;
+    stop.classList.add("found");
+    stop.scrollIntoView({ block: "center" });
+  }, [trip?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const lines: MapLine[] = useMemo(
     () => (trip ? [{ id: trip.id, color: trip.color, segments: trip.stages.flatMap((s) => s.geometry) }] : []),
     [trip],

@@ -131,6 +131,18 @@ class TripUpdate(BaseModel):
     color: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
 
 
+# ── Búsqueda ─────────────────────────────────────────────────────────────
+class SearchHit(BaseModel):
+    trip_id: int
+    trip_title: str
+    poi_id: int | None
+    source: Literal["diario", "parada"]
+    kind: PoiKind | None  # tipo de parada; nulo en los resultados del viaje
+    title: str
+    snippet: str
+    score: float  # solo sirve para ordenar: no es un porcentaje
+
+
 # ── Fotos ────────────────────────────────────────────────────────────────
 class UploadResult(BaseModel):
     file: str

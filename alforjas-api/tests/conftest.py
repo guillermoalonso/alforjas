@@ -34,9 +34,12 @@ os.environ["ADMIN_PASSWORD_HASH"] = hash_password(PASSWORD, iterations=1_000)
 import httpx  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
-from alforjas.api.deps import get_limiter  # noqa: E402
+from alforjas.api.deps import get_embedder, get_limiter  # noqa: E402
 from alforjas.db.session import get_engine  # noqa: E402
 from alforjas.main import app  # noqa: E402
+from tests.fakes import FakeEmbedder  # noqa: E402
+
+app.dependency_overrides[get_embedder] = lambda: FakeEmbedder()
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -54,7 +57,9 @@ async def _clean_db(request: pytest.FixtureRequest) -> None:
     if "api" not in str(request.node.fspath):
         return
     async with get_engine().begin() as conn:
-        await conn.execute(text("TRUNCATE trip, stage, stage_track, photo, poi RESTART IDENTITY CASCADE"))
+        await conn.execute(
+            text("TRUNCATE trip, stage, stage_track, photo, poi, search_chunk RESTART IDENTITY CASCADE")
+        )
     get_limiter().reset("127.0.0.1")
 
 

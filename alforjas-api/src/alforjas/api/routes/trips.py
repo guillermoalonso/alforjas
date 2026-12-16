@@ -1,6 +1,13 @@
 from fastapi import APIRouter, File, Form, UploadFile
 
-from alforjas.api.deps import Owner, SessionDep, SettingsDep, StorageDep, read_uploads
+from alforjas.api.deps import (
+    EmbedderDep,
+    Owner,
+    SessionDep,
+    SettingsDep,
+    StorageDep,
+    read_uploads,
+)
 from alforjas.schemas import ImportSummary, Ok, TripDetail, TripListItem, TripSummary, TripUpdate
 from alforjas.services import trips
 
@@ -16,6 +23,7 @@ async def list_trips(session: SessionDep) -> list[TripListItem]:
 async def import_trip(
     session: SessionDep,
     settings: SettingsDep,
+    embedder: EmbedderDep,
     files: list[UploadFile] = File(..., description="Uno o varios GPX del mismo viaje (p. ej. uno por día)"),
     title: str = Form(""),
     dry_run: bool = Form(False),
@@ -23,7 +31,7 @@ async def import_trip(
     data = await read_uploads(files, max_mb=50, max_files=30)
     if dry_run:
         return await trips.preview(data, settings)
-    return await trips.import_trip(session, data, title, settings)
+    return await trips.import_trip(session, data, title, settings, embedder)
 
 
 @router.get("/{trip_id}")
@@ -32,8 +40,10 @@ async def get_trip(trip_id: int, session: SessionDep) -> TripDetail:
 
 
 @router.patch("/{trip_id}")
-async def update_trip(trip_id: int, body: TripUpdate, session: SessionDep) -> TripSummary:
-    return await trips.update_trip(session, trip_id, body)
+async def update_trip(
+    trip_id: int, body: TripUpdate, session: SessionDep, embedder: EmbedderDep
+) -> TripSummary:
+    return await trips.update_trip(session, trip_id, body, embedder)
 
 
 @router.delete("/{trip_id}")

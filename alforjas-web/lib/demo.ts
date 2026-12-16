@@ -4,7 +4,7 @@
  */
 import { haversineKm } from "./geo";
 import { parseGpxFile, preview } from "./gpx";
-import type { Photo, Poi, PoiKind, ProfilePoint, Stage, TripDetail, TripListItem, TripSummary } from "./types";
+import type { Photo, Poi, PoiKind, ProfilePoint, SearchHit, Stage, TripDetail, TripListItem, TripSummary } from "./types";
 
 type Pt = { lat: number; lon: number; ele: number | null; t: number | null };
 type Wp = [number, number, number]; // lat, lon, ele
@@ -354,6 +354,28 @@ function detail(s: Store, id: number): TripDetail {
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+const plain = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+
+/** La demo solo busca palabras sueltas; la API de verdad busca además por significado. */
+function demoSearch(s: ReturnType<typeof db>, query: string): SearchHit[] {
+  const words = plain(query).split(/\s+/).filter((w) => w.length > 2);
+  const match = (...texts: string[]) => words.some((w) => plain(texts.join(" ")).includes(w));
+  const trips: SearchHit[] = [...s.trips.values()]
+    .map((t) => t.summary)
+    .filter((t) => match(t.title, t.region, t.tags, t.description))
+    .map((t) => ({
+      trip_id: t.id, trip_title: t.title, poi_id: null, source: "diario", kind: null,
+      title: t.title, snippet: t.description, score: 1,
+    }));
+  const stops: SearchHit[] = s.pois
+    .filter((p) => match(p.name, p.description))
+    .map((p) => ({
+      trip_id: p.trip_id, trip_title: s.trips.get(p.trip_id)?.summary.title ?? "", poi_id: p.id,
+      source: "parada", kind: p.kind, title: p.name, snippet: p.description, score: 1,
+    }));
+  return [...stops, ...trips];
+}
+
 export async function demoFetch(path: string, init: RequestInit): Promise<Response> {
   await wait(120);
   const s = db();
@@ -363,6 +385,8 @@ export async function demoFetch(path: string, init: RequestInit): Promise<Respon
 
   if (path === "/api/auth/login") return body?.password ? ok({ ok: true }) : fail(401, "Escribe la contraseña");
   if (path === "/api/auth/logout" || path === "/api/auth/me") return ok({ ok: true, user: "demo" });
+
+  if (path.startsWith("/api/search?")) return ok(demoSearch(s, new URLSearchParams(path.split("?")[1]).get("q") ?? ""));
 
   if (path === "/api/trips" && method === "GET") {
     const ids = [...s.trips.values()].sort((a, b) => (b.summary.start_time ?? "").localeCompare(a.summary.start_time ?? "")).map((t) => t.summary.id);

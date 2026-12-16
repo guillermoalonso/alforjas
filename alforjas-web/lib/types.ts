@@ -77,6 +77,18 @@ export interface TripDetail extends TripSummary {
   pois: Poi[];
 }
 
+/** Un resultado de `/api/search`: del viaje y su diario, o de una parada. */
+export interface SearchHit {
+  trip_id: number;
+  trip_title: string;
+  poi_id: number | null;
+  source: "diario" | "parada";
+  kind: PoiKind | null;
+  title: string;
+  snippet: string;
+  score: number;
+}
+
 export interface ImportSummary {
   distance_km: number;
   elevation_gain_m: number;

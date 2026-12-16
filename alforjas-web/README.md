@@ -27,6 +27,7 @@ GPX de verdad, añadir paradas y fotos, editar el diario… Nada se guarda al re
 - **Importar.** Arrastra uno o varios GPX: ves al momento la silueta, los km, el desnivel, los días
   y si el viaje entra en el criterio, antes de subir nada.
 - **Fotos.** Se colocan solas con el GPS o la hora; las que no, se sitúan con un toque en el mapa.
+- **Buscar.** Encuentra viajes, momentos del diario y paradas escribiendo lo que recuerdas.
 
 ## Desarrollo con el backend
 
