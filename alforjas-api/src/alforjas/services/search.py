@@ -52,16 +52,18 @@ async def _replace(
     poi_id: int | None,
     heading: str,
     contents: Sequence[str],
+    keywords: str = "",
 ) -> None:
     same_source = SearchChunk.poi_id.is_(None) if poi_id is None else SearchChunk.poi_id == poi_id
     await session.execute(delete(SearchChunk).where(SearchChunk.trip_id == trip_id, same_source))
-    vectors = await _embed(embedder, [f"{heading}. {c}" if c else heading for c in contents])
+    vectors = await _embed(embedder, [". ".join(filter(None, [heading, keywords, c])) for c in contents])
     session.add_all(
         SearchChunk(
             trip_id=trip_id,
             poi_id=poi_id,
             heading=heading,
             content=content,
+            keywords=keywords,
             embedding=vectors[i] if vectors else None,
         )
         for i, content in enumerate(contents)
@@ -77,9 +79,9 @@ async def index_trip(session: AsyncSession, embedder: Embedder, trip: Trip) -> N
 
 
 async def index_poi(session: AsyncSession, embedder: Embedder, poi: Poi) -> None:
-    kind = _KIND_TEXT.get(poi.kind, "")
-    contents = [f"{kind}. {c}" if kind else c for c in split_text(poi.description or "")]
-    await _replace(session, embedder, poi.trip_id, poi.id, poi.name, contents or [kind])
+    contents = split_text(poi.description or "") or [""]
+    keywords = _KIND_TEXT.get(poi.kind, "")
+    await _replace(session, embedder, poi.trip_id, poi.id, poi.name, contents, keywords)
 
 
 async def reindex_all(session: AsyncSession, embedder: Embedder) -> int:
@@ -122,14 +124,15 @@ async def search(session: AsyncSession, embedder: Embedder, query: str, limit: i
     scores = union_all(*rankings).subquery()
     fused = select(scores.c.id, func.sum(scores.c.score).label("score")).group_by(scores.c.id).subquery()
     rows = await session.execute(
-        select(SearchChunk, Trip.title, fused.c.score)
+        select(SearchChunk, Trip.title, Poi.kind, fused.c.score)
         .join(fused, fused.c.id == SearchChunk.id)
         .join(Trip, Trip.id == SearchChunk.trip_id)
+        .outerjoin(Poi, Poi.id == SearchChunk.poi_id)
         .order_by(fused.c.score.desc(), SearchChunk.id)
     )
 
     hits: dict[tuple[int, int | None], SearchHit] = {}
-    for chunk, trip_title, score in rows:
+    for chunk, trip_title, kind, score in rows:
         # Un viaje o parada sale una sola vez, con su mejor fragmento.
         hits.setdefault(
             (chunk.trip_id, chunk.poi_id),
@@ -138,6 +141,7 @@ async def search(session: AsyncSession, embedder: Embedder, query: str, limit: i
                 trip_title=trip_title,
                 poi_id=chunk.poi_id,
                 source="diario" if chunk.poi_id is None else "parada",
+                kind=kind,
                 title=chunk.heading,
                 snippet=chunk.content,
                 score=round(float(score), 4),

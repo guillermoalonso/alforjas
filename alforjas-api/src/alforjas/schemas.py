@@ -137,6 +137,7 @@ class SearchHit(BaseModel):
     trip_title: str
     poi_id: int | None
     source: Literal["diario", "parada"]
+    kind: PoiKind | None  # tipo de parada; nulo en los resultados del viaje
     title: str
     snippet: str
     score: float  # solo sirve para ordenar: no es un porcentaje

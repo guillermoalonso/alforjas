@@ -29,11 +29,14 @@ def upgrade() -> None:
         sa.Column("poi_id", sa.Integer(), nullable=True),
         sa.Column("heading", sa.String(length=200), nullable=False),
         sa.Column("content", sa.Text(), nullable=False),
+        sa.Column("keywords", sa.String(length=100), nullable=False),
         sa.Column("embedding", Vector(384), nullable=True),
         sa.Column(
             "tsv",
             postgresql.TSVECTOR(),
-            sa.Computed("to_tsvector('spanish', heading || ' ' || content)", persisted=True),
+            sa.Computed(
+                "to_tsvector('spanish', heading || ' ' || keywords || ' ' || content)", persisted=True
+            ),
             nullable=False,
         ),
         sa.ForeignKeyConstraint(

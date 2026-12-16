@@ -42,6 +42,7 @@ async def test_finds_by_words_with_spanish_stemming(auth: httpx.AsyncClient) -> 
     await add_stop(auth, trip["id"], "Panadería Ramos", "Vendían empanadas enormes.")
     [hit] = await find(auth, "empanada")
     assert (hit["source"], hit["title"], hit["trip_title"]) == ("parada", "Panadería Ramos", "Pirineo")
+    assert (hit["kind"], hit["snippet"]) == ("otro", "Vendían empanadas enormes.")
 
 
 async def test_finds_by_meaning_without_shared_words(auth: httpx.AsyncClient) -> None:
@@ -110,4 +111,6 @@ async def test_nothing_to_find_and_bad_queries(auth: httpx.AsyncClient) -> None:
 async def test_stop_type_is_searchable_even_without_description(auth: httpx.AsyncClient) -> None:
     trip = await create_trip(auth)
     stop = await add_stop(auth, trip["id"], "Casa Paca", "", kind="comida")
-    assert [h["poi_id"] for h in await find(auth, "comer")] == [stop]
+    [hit] = await find(auth, "comer")
+    # Se encuentra por para qué sirve, pero ese texto añadido no se enseña.
+    assert (hit["poi_id"], hit["kind"], hit["snippet"]) == (stop, "comida", "")

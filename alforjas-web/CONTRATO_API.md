@@ -99,8 +99,8 @@ por palabras en fichas, diarios y paradas. Devuelve, de más a menos relevante:
 
 ```jsonc
 [{ "trip_id": 3, "trip_title": "Pirineo", "poi_id": 12,   // null si el resultado es del viaje
-   "source": "parada",                                    // "diario" | "parada"
-   "title": "La Era", "snippet": "Alojamiento para dormir. Albergue municipal…",
+   "source": "parada", "kind": "alojamiento",             // "diario" | "parada"; kind es null en el diario
+   "title": "La Era", "snippet": "Albergue municipal…",   // snippet puede venir vacío
    "score": 0.0325 }]                                     // solo para ordenar: no lo muestres
 ```
 

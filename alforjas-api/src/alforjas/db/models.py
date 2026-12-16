@@ -162,9 +162,12 @@ class SearchChunk(Base):
     trip_id: Mapped[int] = mapped_column(ForeignKey("trip.id", ondelete="CASCADE"), index=True)
     poi_id: Mapped[int | None] = mapped_column(ForeignKey("poi.id", ondelete="CASCADE"), index=True)
     heading: Mapped[str] = mapped_column(String(200))
-    content: Mapped[str] = mapped_column(Text)
+    content: Mapped[str] = mapped_column(Text)  # lo que se enseña como fragmento
+    # Palabras que ayudan a encontrarlo pero no se enseñan (para qué sirve cada tipo de parada).
+    keywords: Mapped[str] = mapped_column(String(100), default="")
     # Nulo si el modelo no estaba disponible al guardar: ese fragmento solo se encuentra por palabras.
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
     tsv: Mapped[str] = mapped_column(
-        TSVECTOR, Computed("to_tsvector('spanish', heading || ' ' || content)", persisted=True)
+        TSVECTOR,
+        Computed("to_tsvector('spanish', heading || ' ' || keywords || ' ' || content)", persisted=True),
     )

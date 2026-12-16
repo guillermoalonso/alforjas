@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Wordmark } from "./Icons";
+import { Icon, Wordmark } from "./Icons";
 import { api, DEMO } from "@/lib/api";
 
 /** Comprueba la sesión antes de pintar nada. Si no hay sesión, `api()` manda a /login. */
@@ -26,6 +26,9 @@ export function TopBar({ children }: { children?: React.ReactNode }) {
       </Link>
       {DEMO && <span className="demo-flag">Demo</span>}
       <div className="topbar-fill">{children}</div>
+      <Link href="/buscar" className="btn-quiet topbar-search">
+        <Icon name="search" size={16} /> Buscar
+      </Link>
       <button className="btn-quiet" onClick={logout}>
         Salir
       </button>
