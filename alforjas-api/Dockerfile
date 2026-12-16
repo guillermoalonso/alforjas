@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # ── Etapa 1: instalar dependencias con uv (rápido y reproducible gracias a uv.lock) ──
-FROM python:3.13-slim AS build
+FROM python:3.15-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
@@ -19,12 +19,12 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev
 # ── Modelo de embeddings ─────────────────────────────────────────────────────
 # Va dentro de la imagen (~125 MB): arranca sin red y es siempre el mismo. $BUILDPLATFORM porque los
 # ficheros no dependen de la arquitectura y así no se descargan bajo emulación.
-FROM --platform=$BUILDPLATFORM python:3.13-slim AS model
+FROM --platform=$BUILDPLATFORM python:3.15-slim AS model
 COPY scripts/download_model.py /tmp/
 RUN python /tmp/download_model.py /models
 
 # ── Etapa 2: imagen final mínima, sin uv ni compiladores ─────────────────────
-FROM python:3.13-slim
+FROM python:3.15-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH" DATA_DIR=/data
 WORKDIR /app
 # La imagen base puede ir por detrás de los parches de Debian, así que se aplican aquí. pip no se usa
