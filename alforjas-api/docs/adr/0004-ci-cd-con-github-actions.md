@@ -49,4 +49,7 @@ las imágenes se construyan para amd64 **y arm64** (la Raspberry Pi) y se publiq
 - **La imagen web queda atada a un dominio** porque Next.js incrusta `NEXT_PUBLIC_*` al compilar. Vale
   para una sola persona con un solo dominio. Al llegar a Kubernetes (fase 8) se revisará si compensa
   leer la configuración en tiempo de ejecución para tener una única imagen.
+- **La base oficial no siempre trae los últimos parches.** La imagen de la API ejecuta `apt-get upgrade`
+  (con la fecha como *build arg* para que la caché no lo congele) y las imágenes finales no incluyen
+  `pip` ni `npm`. A cambio, dos builds del mismo commit en días distintos pueden no ser idénticos.
 - Sin despliegue automático todavía: la fase 8 añadirá el paso que actualiza el clúster desde CI.

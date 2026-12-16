@@ -76,6 +76,12 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=sha,format=short
 
+      # Invalida a diario la capa que aplica los parches del sistema (ver el Dockerfile de la API).
+      # Se calcula una sola vez para que lo que se escanea y lo que se publica usen la misma capa.
+      - name: Fecha para refrescar parches
+        id: date
+        run: echo "today=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
       - name: Construir (amd64) para escanear
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -84,7 +90,9 @@ jobs:
           load: true
           tags: scan/${{ inputs.image-name }}:ci
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: ${{ inputs.build-args }}
+          build-args: |
+            APT_SNAPSHOT=${{ steps.date.outputs.today }}
+            ${{ inputs.build-args }}
           cache-from: type=gha,scope=${{ inputs.image-name }}
           cache-to: type=gha,mode=max,scope=${{ inputs.image-name }}
 
@@ -117,7 +125,9 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: ${{ inputs.build-args }}
+          build-args: |
+            APT_SNAPSHOT=${{ steps.date.outputs.today }}
+            ${{ inputs.build-args }}
           cache-from: type=gha,scope=${{ inputs.image-name }}
           cache-to: type=gha,mode=max,scope=${{ inputs.image-name }}
 

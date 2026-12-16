@@ -20,6 +20,12 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev
 FROM python:3.13-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH" DATA_DIR=/data
 WORKDIR /app
+# La imagen base puede ir por detrás de los parches de Debian, así que se aplican aquí. pip no se usa
+# en ejecución (la app va en /app/.venv) y arrastra librerías con avisos, así que se quita.
+# APT_SNAPSHOT cambia cada día en CI para que la caché de capas no congele paquetes antiguos.
+ARG APT_SNAPSHOT=""
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/* \
+    && /usr/local/bin/python -m pip uninstall -y pip
 RUN useradd --uid 1000 --create-home app && mkdir -p /data && chown app:app /data
 COPY --from=build --chown=app:app /app /app
 USER app
