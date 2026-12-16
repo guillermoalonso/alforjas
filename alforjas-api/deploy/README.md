@@ -32,6 +32,7 @@ docker run --rm ghcr.io/guillermoalonso/alforjas-api:main alforjas secret-key   
 docker run --rm -it ghcr.io/guillermoalonso/alforjas-api:main alforjas hash-password # → ADMIN_PASSWORD_HASH
 openssl rand -hex 24                                                                  # → POSTGRES_PASSWORD
 nano .env
+docker compose pull      # si no, se reutilizaría una imagen `main` antigua ya descargada
 docker compose up -d
 docker compose ps                                  # db, api y caddy en marcha; migrate, terminado
 curl https://api.tudominio.com/api/health
