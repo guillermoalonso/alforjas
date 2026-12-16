@@ -102,7 +102,7 @@ Qué ocurre y cuándo:
    `docker login ghcr.io` con un *personal access token* con permiso `read:packages`.
 3. **Variables del frontend** (opcional): *Settings → Secrets and variables → Actions → Variables*:
    `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_MIN_KM`, `NEXT_PUBLIC_MIN_DAYS`. Sin ellas, la imagen usa los
-   valores por defecto del Dockerfile (API en el mismo origen, 100 km, 2 días).
+   valores por defecto del Dockerfile (API en el mismo origen, 40 km, 2 días).
 4. **Protección de rama** (cuando quieras): *Settings → Branches* → exigir PR y los checks. Lee antes la
    trampa de los filtros de rutas en el [ADR 0004](adr/0004-ci-cd-con-github-actions.md).
 

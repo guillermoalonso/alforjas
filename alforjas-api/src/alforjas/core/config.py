@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     cors_origins: Annotated[list[str], NoDecode] = []
 
     # ── Reglas del producto ──────────────────────────────────────────
-    min_km: float = 100.0
+    min_km: float = 40.0
     min_days: int = 2
     default_tz: str = "Europe/Madrid"
     max_upload_mb: int = 60

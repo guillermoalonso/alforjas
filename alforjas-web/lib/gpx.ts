@@ -5,7 +5,7 @@
 import { haversineKm } from "./geo";
 import type { ImportSummary, ProfileLite, Segments } from "./types";
 
-export const MIN_KM = Number(process.env.NEXT_PUBLIC_MIN_KM ?? 100);
+export const MIN_KM = Number(process.env.NEXT_PUBLIC_MIN_KM ?? 40);
 export const MIN_DAYS = Number(process.env.NEXT_PUBLIC_MIN_DAYS ?? 2);
 
 interface Pt {

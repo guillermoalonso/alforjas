@@ -70,5 +70,5 @@ jobs:
       # Configúralas en Settings → Secrets and variables → Actions → Variables (no son secretos).
       build-args: |
         NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL }}
-        NEXT_PUBLIC_MIN_KM=${{ vars.NEXT_PUBLIC_MIN_KM || '100' }}
+        NEXT_PUBLIC_MIN_KM=${{ vars.NEXT_PUBLIC_MIN_KM || '40' }}
         NEXT_PUBLIC_MIN_DAYS=${{ vars.NEXT_PUBLIC_MIN_DAYS || '2' }}

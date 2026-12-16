@@ -67,7 +67,12 @@ async def test_cors_allows_only_configured_origin(client: httpx.AsyncClient) -> 
 
 
 async def test_import_preview_and_rules(auth: httpx.AsyncClient) -> None:
-    short = [("files", ("s.gpx", make_gpx(START, 3, 60)))]
+    # Una salida de un día se guarda a partir de 40 km (valor por defecto de MIN_KM).
+    enough = [("files", ("m.gpx", make_gpx(START, 3, 45)))]
+    r = await auth.post("/api/trips/import", files=enough, data={"dry_run": "true"})
+    assert r.status_code == 200 and r.json()["eligible"] is True
+
+    short = [("files", ("s.gpx", make_gpx(START, 2, 35)))]
     r = await auth.post("/api/trips/import", files=short, data={"dry_run": "true"})
     assert r.status_code == 200 and r.json()["eligible"] is False
 
