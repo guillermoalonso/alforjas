@@ -10,3 +10,4 @@ docs
 .ruff_cache
 models
 evals
+deploy

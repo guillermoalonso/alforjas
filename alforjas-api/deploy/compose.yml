@@ -1,0 +1,62 @@
+# Producción en un servidor: la imagen que publica el CI, Postgres y Caddy (HTTPS automático).
+# Aquí no se compila nada. Los pasos están en README.md.
+name: alforjas
+
+x-api: &api
+  image: ghcr.io/guillermoalonso/alforjas-api:${ALFORJAS_TAG:-main}
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+asyncpg://alforjas:${POSTGRES_PASSWORD}@db:5432/alforjas
+    DATA_DIR: /data
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: alforjas
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env}
+      POSTGRES_DB: alforjas
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U alforjas -d alforjas"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    # Sin "ports": solo se llega desde la red interna de Compose.
+
+  migrate:
+    <<: *api
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    <<: *api
+    volumes:
+      # Volumen con nombre y no una carpeta: así hereda el dueño de la imagen y la app puede escribir.
+      - data:/data
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?Falta API_DOMAIN en .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  data:
+  caddy_data:
+  caddy_config:

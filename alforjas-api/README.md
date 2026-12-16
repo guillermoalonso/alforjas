@@ -35,6 +35,8 @@ docker compose up -d --build
 Compose levanta Postgres, aplica las migraciones en un contenedor de un solo uso y arranca la API
 en `127.0.0.1:8000`. Delante pon Caddy (o el proxy que uses) con HTTPS.
 
+Para un servidor con HTTPS y el frontend en Vercel: **[deploy/README.md](deploy/README.md)**.
+
 ## Búsqueda
 
 `GET /api/search?q=dónde dormimos` busca en diarios, fichas y paradas por significado y por palabras
