@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from alforjas.api.deps import Owner, SessionDep
+from alforjas.api.deps import EmbedderDep, Owner, SessionDep
 from alforjas.schemas import Ok, PoiIn, PoiOut, PoiUpdate
 from alforjas.services import pois
 
@@ -13,13 +13,13 @@ async def list_all(session: SessionDep) -> list[PoiOut]:
 
 
 @router.post("/trips/{trip_id}/pois")
-async def create(trip_id: int, body: PoiIn, session: SessionDep) -> PoiOut:
-    return await pois.create(session, trip_id, body)
+async def create(trip_id: int, body: PoiIn, session: SessionDep, embedder: EmbedderDep) -> PoiOut:
+    return await pois.create(session, trip_id, body, embedder)
 
 
 @router.patch("/pois/{poi_id}")
-async def update(poi_id: int, body: PoiUpdate, session: SessionDep) -> PoiOut:
-    return await pois.update(session, poi_id, body)
+async def update(poi_id: int, body: PoiUpdate, session: SessionDep, embedder: EmbedderDep) -> PoiOut:
+    return await pois.update(session, poi_id, body, embedder)
 
 
 @router.delete("/pois/{poi_id}")

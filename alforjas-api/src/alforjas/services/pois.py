@@ -7,7 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from alforjas.core.errors import NotFound
 from alforjas.db.models import Poi, Trip
+from alforjas.embeddings import Embedder
 from alforjas.schemas import PoiIn, PoiOut, PoiUpdate
+
+from . import search as search_service
 
 
 def poi_out(p: Poi) -> PoiOut:
@@ -38,11 +41,13 @@ async def list_all(session: AsyncSession) -> list[PoiOut]:
     return [poi_out(p) for p in await session.scalars(select(Poi).order_by(Poi.trip_id, Poi.day, Poi.id))]
 
 
-async def create(session: AsyncSession, trip_id: int, data: PoiIn) -> PoiOut:
+async def create(session: AsyncSession, trip_id: int, data: PoiIn, embedder: Embedder) -> PoiOut:
     if await session.get(Trip, trip_id) is None:
         raise NotFound("Ese viaje no existe o se ha borrado.")
     poi = Poi(trip_id=trip_id, **_values(data.model_dump()))
     session.add(poi)
+    await session.flush()  # necesitamos su id para indexarla
+    await search_service.index_poi(session, embedder, poi)
     await session.commit()
     return poi_out(poi)
 
@@ -54,7 +59,7 @@ async def _get(session: AsyncSession, poi_id: int) -> Poi:
     return p
 
 
-async def update(session: AsyncSession, poi_id: int, data: PoiUpdate) -> PoiOut:
+async def update(session: AsyncSession, poi_id: int, data: PoiUpdate, embedder: Embedder) -> PoiOut:
     p = await _get(session, poi_id)
     for k, v in _values(data.model_dump(exclude_unset=True)).items():
         if v is None and k in ("kind", "name", "lat", "lon"):
@@ -62,6 +67,7 @@ async def update(session: AsyncSession, poi_id: int, data: PoiUpdate) -> PoiOut:
         if v is None and k in ("description", "url"):
             v = ""
         setattr(p, k, v)
+    await search_service.index_poi(session, embedder, p)
     await session.commit()
     return poi_out(p)
 

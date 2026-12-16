@@ -92,6 +92,18 @@ antepone `NEXT_PUBLIC_API_URL`. Se sirven solo con sesión.
 
 `kind`: `alojamiento | comida | actividad | agua | taller | camping | transporte | otro`.
 
+## Búsqueda
+
+`GET /api/search?q=texto&limit=10` (`q` de 1 a 200 caracteres; `limit` de 1 a 30). Busca por significado y
+por palabras en fichas, diarios y paradas. Devuelve, de más a menos relevante:
+
+```jsonc
+[{ "trip_id": 3, "trip_title": "Pirineo", "poi_id": 12,   // null si el resultado es del viaje
+   "source": "parada",                                    // "diario" | "parada"
+   "title": "La Era", "snippet": "Alojamiento para dormir. Albergue municipal…",
+   "score": 0.0325 }]                                     // solo para ordenar: no lo muestres
+```
+
 ## Errores
 
 Siempre `{"detail": "texto para la persona"}` en español y diciendo qué hacer

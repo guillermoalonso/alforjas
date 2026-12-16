@@ -11,8 +11,8 @@ aparece es opcional: tus tokens de Claude si usas Claude Code como asistente de 
 |---|---|---|
 | **1. API base** ✅ | FastAPI asíncrono por capas, Postgres, Alembic, auth, tests contra BD real, Docker | Python + APIs REST + FastAPI · Docker · Git |
 | **2. CI/CD** ✅ | GitHub Actions: lint, tipos, tests con Postgres de servicio, build multi-arquitectura (amd64 + arm64 para la Pi), imagen en GHCR, escaneo de vulnerabilidades con Trivy | Pipelines CI/CD · cultura DevOps |
-| **3. LLM local** | Ollama en Compose, capa de proveedor detrás de un `Protocol`, borrador de crónica de etapa con salida estructurada (JSON validado con Pydantic), *prompt engineering*, evals mínimas | Consumo de APIs de LLMs · modelos open source · prompt engineering |
-| **4. RAG** | Embeddings locales (`nomic-embed-text`), pgvector con índice HNSW, *chunking* de diarios y paradas, búsqueda híbrida (vector + texto completo de Postgres) | Arquitecturas RAG · bases de datos vectoriales |
+| ~~3. LLM local~~ (saltada) | No cabe en la VPS; ver [ADR 0005](adr/0005-busqueda-sin-llm.md) | — |
+| **4. Búsqueda** ✅ | Embeddings dentro de la API, pgvector con índice HNSW, *chunking* de diarios y paradas, búsqueda híbrida (vector + texto completo de Postgres). Sin la parte generativa de RAG | Arquitecturas RAG · bases de datos vectoriales |
 | **5. Agente** | Bucle de *tool use* escrito a mano (para entenderlo) y la misma lógica en LangGraph (para comparar), herramientas de solo lectura sobre tus viajes, *streaming* por SSE | Orquestación de agentes · LangGraph |
 | **6. MCP** | Servidor MCP con las mismas herramientas que el agente; usarlo desde Claude Code o cualquier cliente MCP | Agentes basados en MCP · desarrollo asistido por IA |
 | **7. Observabilidad** | OpenTelemetry (trazas de petición → BD → LLM), métricas Prometheus (latencia, tokens/s del modelo local), Grafana + Loki + Jaeger en Compose | Cultura DevOps |
@@ -21,11 +21,11 @@ aparece es opcional: tus tokens de Claude si usas Claude Code como asistente de 
 Transversal en todas las fases: `CLAUDE.md` con las reglas para agentes de código, ADR para cada
 decisión, *conventional commits* y revisión de código (te dejo puntos de revisión en cada fase).
 
-## Hardware para la IA local
+## Hardware
 
-Ollama con un modelo de 3B parámetros (p. ej. `qwen2.5:3b`, buen *tool use*) necesita unos 3 GB de RAM
-libres. En una Raspberry Pi 5 de 8 GB funciona, pero despacio (unos pocos tokens por segundo).
-En un portátil con 16 GB va con soltura. La fase 3 incluye cómo elegir el modelo según tu máquina.
+La API corre en una VPS de 1 CPU y menos de 1 GB de RAM. Por eso no hay LLM: la fase 5 (agente)
+necesitaría uno, propio en una máquina mayor o externo de pago, y eso está por decidir. La fase 6 (MCP)
+se puede hacer sin él.
 
 ---
 
@@ -140,3 +140,36 @@ Qué ocurre y cuándo:
 6. **Medir antes de optimizar.** Si el build arm64 del frontend es muy lento, mira si `next build` puede
    ejecutarse en la plataforma nativa del runner (`FROM --platform=$BUILDPLATFORM`) y qué habría que
    comprobar para saber que el resultado funciona igual en arm64.
+
+---
+
+## Fase 4 · Búsqueda
+
+### Qué hay
+
+```
+domain/chunking.py    trocea diarios y descripciones (función pura)
+embeddings.py         Protocol `Embedder` y su implementación ONNX
+services/search.py    indexar y buscar (híbrida + fusión RRF)
+api/routes/search.py  GET /api/search?q=…&limit=…
+db: search_chunk      vector(384) con HNSW y tsvector en español con GIN
+evals/                nota del modelo real: `make eval`
+```
+
+### Decisiones que conviene entender (y saber defender en una entrevista)
+
+1. **Por qué dos búsquedas.** Los vectores encuentran «dónde pasar la noche» → «albergue»; el texto
+   completo encuentra nombres propios, donde los vectores fallan.
+2. **RRF fusiona posiciones, no puntuaciones.** `ts_rank` y la distancia coseno no son comparables.
+3. **Trocear.** Un vector de un diario entero mezcla todos los temas, y el modelo solo lee 128 tokens.
+4. **Un umbral de similitud.** Sin él, la búsqueda vectorial devuelve algo siempre, aunque no venga a cuento.
+5. **El índice es un derivado.** Se puede borrar y rehacer (`alforjas reindex`); cae en cascada con su dato.
+6. **Se mide antes de elegir.** Los tests usan un modelo falso (comprueban la lógica); `evals/` usa el
+   real (comprueba la calidad). Son preguntas distintas.
+
+### Para practicar
+
+1. **Mueve el umbral.** Ejecuta `make eval` con `_MIN_SIMILARITY` a 0,15, 0,25 y 0,35. ¿Qué ganas y qué pierdes?
+2. **Amplía la evaluación** con frases de tus diarios. Con 14 consultas, un acierto son 7 puntos.
+3. **Pies de foto.** Haz que también se puedan buscar. ¿Qué cambia en el modelo de datos?
+4. **`EXPLAIN ANALYZE`.** ¿Usa Postgres el índice HNSW con pocos datos? ¿Por qué?

@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from alforjas import __version__
-from alforjas.api.routes import auth, health, photos, pois, trips
+from alforjas.api.routes import auth, health, photos, pois, search, trips
 from alforjas.core.config import get_settings
 from alforjas.core.errors import DomainError
 from alforjas.core.logging import RequestLogMiddleware, configure_logging, log
@@ -60,7 +60,7 @@ def create_app() -> FastAPI:
             status_code=422,
         )
 
-    for r in (health.router, auth.router, trips.router, photos.router, pois.router):
+    for r in (health.router, auth.router, trips.router, photos.router, pois.router, search.router):
         app.include_router(r)
     return app
 

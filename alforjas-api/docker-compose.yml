@@ -3,7 +3,7 @@
 
 services:
   db:
-    # Postgres 17 con pgvector ya incluido (lo usaremos en la fase 4 para la búsqueda semántica).
+    # Postgres 17 con pgvector ya incluido (lo usa la búsqueda).
     image: pgvector/pgvector:pg17
     environment:
       POSTGRES_USER: alforjas

@@ -1,7 +1,7 @@
 # Alforjas · API
 
 Backend de [Alforjas](../alforjas-web): tus viajes en bici a partir de GPX, con fotos ubicadas
-automáticamente, paradas y, en las próximas fases, un asistente con IA 100 % local.
+automáticamente, paradas y búsqueda por significado en tus diarios, sin LLM ni servicios externos.
 
 FastAPI asíncrono · PostgreSQL 17 + pgvector · SQLAlchemy 2 · Alembic · uv · Docker · sin servicios de pago.
 
@@ -14,6 +14,7 @@ Necesitas [uv](https://docs.astral.sh/uv/) y Docker.
 
 ```bash
 make install                 # dependencias
+make model                   # modelo de búsqueda (~125 MB, una vez)
 make db                      # Postgres con pgvector en localhost:5432
 cp .env.example .env
 uv run alforjas hash-password   # → ADMIN_PASSWORD_HASH en .env
@@ -33,6 +34,17 @@ docker compose up -d --build
 
 Compose levanta Postgres, aplica las migraciones en un contenedor de un solo uso y arranca la API
 en `127.0.0.1:8000`. Delante pon Caddy (o el proxy que uses) con HTTPS.
+
+## Búsqueda
+
+`GET /api/search?q=dónde dormimos` busca en diarios, fichas y paradas por significado y por palabras
+([ADR 0005](docs/adr/0005-busqueda-sin-llm.md)). El índice se actualiza solo al guardar. Si ya tenías
+datos antes de esta versión, créalo una vez:
+
+```bash
+uv run alforjas reindex                        # en local
+docker compose run --rm api alforjas reindex   # en Docker
+```
 
 ## Calidad
 

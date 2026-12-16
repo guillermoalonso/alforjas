@@ -12,6 +12,12 @@ db: ## Levanta solo Postgres en Docker, accesible en localhost:5432
 	  -e POSTGRES_USER=alforjas -e POSTGRES_PASSWORD=alforjas -e POSTGRES_DB=alforjas pgvector/pgvector:pg17
 	@sleep 3 && docker exec alforjas-db createdb -U alforjas alforjas_test || true
 
+model: ## Descarga el modelo de embeddings (~125 MB) en ./models
+	uv run python scripts/download_model.py models
+
+eval: ## Mide la calidad de la búsqueda con el modelo real (necesita `make model`)
+	uv run python evals/search_eval.py
+
 migrate: ## Aplica las migraciones
 	uv run alembic upgrade head
 
@@ -35,4 +41,4 @@ test: ## Tests (necesita Postgres en TEST_DATABASE_URL)
 
 check: lint types test ## Todo lo anterior: tiene que pasar antes de cada commit
 
-.PHONY: help install db migrate migration dev fmt lint types test check
+.PHONY: help install db model eval migrate migration dev fmt lint types test check

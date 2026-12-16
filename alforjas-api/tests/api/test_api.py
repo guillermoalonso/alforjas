@@ -28,7 +28,7 @@ async def create_trip(c: httpx.AsyncClient) -> dict:
 
 
 async def test_everything_requires_session(client: httpx.AsyncClient) -> None:
-    for path in ("/api/trips", "/api/photos", "/api/pois", "/api/auth/me"):
+    for path in ("/api/trips", "/api/photos", "/api/pois", "/api/search?q=x", "/api/auth/me"):
         assert (await client.get(path)).status_code == 401
     assert (await client.get("/api/health")).status_code == 200
 

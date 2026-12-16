@@ -1,6 +1,6 @@
 # 0003 · IA solo con modelos locales (Ollama)
 
-- Estado: aceptada
+- Estado: sustituida por [0005](0005-busqueda-sin-llm.md)
 - Fecha: 2026-12-14
 
 ## Contexto
