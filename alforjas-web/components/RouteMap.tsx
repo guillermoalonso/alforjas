@@ -99,6 +99,10 @@ function Route({ line, state, drawIn, fitKey, onHover, onClick }: {
   );
 }
 
+// La web no envía `Referer` (ver next.config.mjs), pero los servidores de teselas de OpenStreetMap lo
+// exigen y bloquean sin él. Solo en las teselas se envía el origen (el dominio, sin la ruta de la página).
+const TILE_REFERRER = "origin";
+
 export default function RouteMap(props: MapProps) {
   const { lines, photos = [], pois = [], activeId, hoverPoint, picking, fitKey, drawIn } = props;
   const placed = useMemo(() => photos.filter((p) => p.lat != null && p.lon != null), [photos]);
@@ -124,13 +128,13 @@ export default function RouteMap(props: MapProps) {
     <MapContainer center={[40.2, -3.7]} zoom={6} className={`map${picking ? " is-picking" : ""}`} zoomControl={false} attributionControl>
       <LayersControl position="bottomright">
         <LayersControl.BaseLayer checked name="Mapa">
-          <TileLayer className="tiles" attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" maxZoom={19} />
+          <TileLayer referrerPolicy={TILE_REFERRER} className="tiles" attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" maxZoom={19} />
         </LayersControl.BaseLayer>
         <LayersControl.BaseLayer name="Ciclismo (CyclOSM)">
-          <TileLayer attribution='<a href="https://www.cyclosm.org">CyclOSM</a>, &copy; OpenStreetMap' url="https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png" maxZoom={20} />
+          <TileLayer referrerPolicy={TILE_REFERRER} attribution='<a href="https://www.cyclosm.org">CyclOSM</a>, &copy; OpenStreetMap' url="https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png" maxZoom={20} />
         </LayersControl.BaseLayer>
         <LayersControl.BaseLayer name="Relieve (OpenTopoMap)">
-          <TileLayer attribution='&copy; <a href="https://opentopomap.org">OpenTopoMap</a>, &copy; OpenStreetMap' url="https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png" maxZoom={17} />
+          <TileLayer referrerPolicy={TILE_REFERRER} attribution='&copy; <a href="https://opentopomap.org">OpenTopoMap</a>, &copy; OpenStreetMap' url="https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png" maxZoom={17} />
         </LayersControl.BaseLayer>
       </LayersControl>
 
