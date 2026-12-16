@@ -22,16 +22,12 @@ cortafuegos.
 
 ## 2. Servidor (una vez)
 
-Necesita Docker. Antepón `sudo` si tu usuario no está en el grupo `docker`.
+Necesita Docker. Antepón `sudo` a `docker` si tu usuario no está en el grupo `docker` (el script ya lo hace).
 
 ```bash
 git clone https://github.com/guillermoalonso/alforjas.git
 cd alforjas/alforjas-api/deploy
-cp .env.example .env
-docker run --rm ghcr.io/guillermoalonso/alforjas-api:main alforjas secret-key        # → SECRET_KEY
-docker run --rm -it ghcr.io/guillermoalonso/alforjas-api:main alforjas hash-password # → ADMIN_PASSWORD_HASH
-openssl rand -hex 24                                                                  # → POSTGRES_PASSWORD
-nano .env
+./configure.sh            # pregunta dominios y contraseña y crea .env sin mostrar ninguna clave
 docker compose pull      # si no, se reutilizaría una imagen `main` antigua ya descargada
 docker compose up -d
 docker compose ps                                  # db, api y caddy en marcha; migrate, terminado
