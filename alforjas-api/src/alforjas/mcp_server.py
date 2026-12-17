@@ -86,7 +86,10 @@ def create_mcp(embedder: Callable[[], Embedder]) -> MCPServer:
 
     @mcp.tool(title="Ver un viaje", annotations=_READ_ONLY)
     async def ver_viaje(trip_id: int) -> TripSheet:
-        """Un viaje entero: diario, etapas, paradas y pies de foto. Sin el trazado."""
+        """Un viaje entero: diario, frase, equipaje, etapas, paradas y pies de foto. Sin el trazado.
+
+        `metrics` trae tiempos, velocidad, altitud, pulso, temperatura…; nulo es que el GPX no lo tenía.
+        """
         async with _reading() as session:
             return await trips.get_sheet(session, trip_id)
 

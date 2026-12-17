@@ -64,6 +64,17 @@ unset T
 Pregúntale «¿dónde dormimos en el Pirineo?». Lo que lea de tus diarios se envía al proveedor del modelo
 que uses. El porqué del diseño, en el [ADR 0006](docs/adr/0006-servidor-mcp.md).
 
+## Datos del GPX
+
+De cada etapa se calculan tiempos, velocidad, altitud, mayor subida y paradas largas; con los sensores que
+traiga el fichero, también pulso, temperatura, cadencia y potencia. Garmin no incluye en el GPX calorías,
+modelo del aparato ni zonas de esfuerzo: eso solo va en el FIT. Para viajes anteriores a esta versión:
+
+```bash
+uv run alforjas recompute                        # en local
+docker compose run --rm api alforjas recompute   # en Docker
+```
+
 ## Carga masiva
 
 Para subir de golpe una carpeta de GPX (por ejemplo, un histórico exportado de Garmin Connect):
@@ -72,6 +83,9 @@ Para subir de golpe una carpeta de GPX (por ejemplo, un histórico exportado de 
 python3 scripts/importar_carpeta.py ~/gpx --solo-plan   # enseña los viajes que saldrían
 python3 scripts/importar_carpeta.py ~/gpx               # los sube; pide la contraseña de la app
 ```
+
+¿Ya tenías los viajes y quieres añadirles el pulso o la temperatura? `--completar` los saca de los mismos
+GPX sin tocar diario, fotos ni paradas.
 
 Junta en un viaje los días seguidos en los que se sale cerca de donde se llegó, se salta las salidas
 grabadas dos veces y no duplica lo que ya está en la app. Solo necesita el `python3` del sistema.

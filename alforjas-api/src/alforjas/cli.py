@@ -28,12 +28,24 @@ async def _reindex() -> None:
     await dispose_engine()
 
 
+async def _recompute() -> None:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from alforjas.db.session import dispose_engine, get_engine
+    from alforjas.services.trips import recompute_all
+
+    async with AsyncSession(get_engine(), expire_on_commit=False) as session:
+        print(f"Viajes recalculados: {await recompute_all(session)}")
+    await dispose_engine()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="alforjas")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("hash-password", help="Genera ADMIN_PASSWORD_HASH a partir de una contraseña")
     sub.add_parser("secret-key", help="Genera un SECRET_KEY aleatorio")
     sub.add_parser("reindex", help="Rehace el índice de búsqueda de todos los viajes")
+    sub.add_parser("recompute", help="Recalcula tiempos, velocidad y perfil de todos los viajes")
     args = parser.parse_args()
 
     if args.cmd == "hash-password":
@@ -45,6 +57,8 @@ def main() -> None:
         print(hash_password(pw))
     elif args.cmd == "reindex":
         asyncio.run(_reindex())
+    elif args.cmd == "recompute":
+        asyncio.run(_recompute())
     elif args.cmd == "secret-key":
         print(secrets.token_urlsafe(48))
 

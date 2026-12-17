@@ -4,7 +4,7 @@
  */
 import { haversineKm } from "./geo";
 import { parseGpxFile, preview } from "./gpx";
-import type { Photo, Poi, PoiKind, ProfilePoint, SearchHit, Stage, TripDetail, TripListItem, TripSummary } from "./types";
+import type { Metrics, Photo, Poi, PoiKind, ProfilePoint, SearchHit, Stage, TripDetail, TripListItem, TripSummary } from "./types";
 
 type Pt = { lat: number; lon: number; ele: number | null; t: number | null };
 type Wp = [number, number, number]; // lat, lon, ele
@@ -84,11 +84,15 @@ const DEMO_TRIPS: {
   hours: number[];
   stages: { name: string; wps: Wp[] }[];
   description: string;
+  quote?: string;
+  packing?: string[];
   photos: { at: number; caption: string; hue: number }[];
   pois: { at: number; kind: PoiKind; name: string; description?: string; cost?: number; rating?: number }[];
 }[] = [
   {
     title: "Transpirenaica de Hendaia a Jaca",
+    quote: "No hay que llegar: hay que seguir",
+    packing: ["Tienda de una plaza", "Saco de verano", "Hornillo y cazo", "Dos cámaras", "Parches", "Multiherramienta", "Chubasquero", "Culote de repuesto", "Frontal", "Batería externa", "Crema solar", "Botiquín"],
     region: "Pirineo navarro y aragonés",
     bike: "Gravel con alforjas",
     tags: "bikepacking, montaña, puertos",
@@ -208,11 +212,57 @@ function profileOf(stages: { pts: Pt[] }[]): { profile: ProfilePoint[]; starts: 
       if (i > 0) km += haversineKm(s.pts[i - 1].lat, s.pts[i - 1].lon, p.lat, p.lon);
       lastEle = p.ele ?? lastEle;
       if (!profile.length || km - profile[profile.length - 1][0] >= 0.3 || i === s.pts.length - 1) {
-        profile.push([km, lastEle, p.lat, p.lon]);
+        profile.push([km, lastEle, p.lat, p.lon, ...demoSensors(s.pts, i)]);
       }
     });
   }
   return { profile, starts };
+}
+
+/** Velocidad, pulso y temperatura inventados, pero que suben y bajan con la pendiente y la hora. */
+function demoSensors(pts: Pt[], i: number): number[] {
+  const p = pts[i];
+  const q = pts[Math.max(0, i - 4)];
+  if (p.t == null || q.t == null || i === 0) return [];
+  const km = haversineKm(q.lat, q.lon, p.lat, p.lon) || 0.01;
+  const grade = ((p.ele ?? 0) - (q.ele ?? 0)) / km / 10;
+  const hour = new Date(p.t).getUTCHours();
+  return [Math.max(6, Math.min(52, 19 - grade * 2)), Math.round(Math.max(95, Math.min(178, 128 + grade * 6))), 14 + hour * 0.8];
+}
+
+function demoMetrics(pts: Pt[]): Metrics {
+  const rows = pts.map((_, i) => demoSensors(pts, i)).filter((r) => r.length);
+  const col = (i: number) => rows.map((r) => r[i]);
+  const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+  const eles = pts.map((p) => p.ele ?? 0);
+  const { km } = stats(pts);
+  const elapsed = ((pts.at(-1)!.t ?? 0) - (pts[0].t ?? 0)) / 1000;
+  const moving = elapsed * 0.82;
+  const top = eles.indexOf(Math.max(...eles));
+  const low = eles.indexOf(Math.min(...eles.slice(0, top + 1)));
+  const climbKm = stats(pts.slice(low, top + 1)).km;
+  return {
+    distance_km: km, elapsed_s: elapsed, moving_s: moving, avg_kmh: (km / moving) * 3600,
+    max_kmh: rows.length ? Math.max(...col(0)) : null,
+    descent_m: stats([...pts].reverse()).gain, ele_min: Math.min(...eles), ele_max: Math.max(...eles),
+    hr_avg: rows.length ? mean(col(1)) : null, hr_max: rows.length ? Math.max(...col(1)) : null,
+    temp_avg: rows.length ? mean(col(2)) : null, temp_min: rows.length ? Math.min(...col(2)) : null, temp_max: rows.length ? Math.max(...col(2)) : null,
+    cadence_avg: null, cadence_max: null, power_avg: null, power_max: null,
+    climb: climbKm ? { start_km: 0, length_km: climbKm, gain_m: eles[top] - eles[low], grade_pct: (eles[top] - eles[low]) / climbKm / 10 } : null,
+    stops: elapsed ? [{ start: new Date(pts[Math.floor(pts.length / 2)].t!).toISOString(), minutes: 55, km: km / 2 }] : [],
+  };
+}
+
+function demoTotal(ms: Metrics[]): Metrics {
+  const sum = (k: "distance_km" | "elapsed_s" | "moving_s" | "descent_m") => ms.reduce((a, m) => a + (m[k] ?? 0), 0);
+  const top = (k: "max_kmh" | "ele_max" | "hr_max" | "temp_max") => Math.max(...ms.map((m) => m[k] ?? 0));
+  const mean = (k: "hr_avg" | "temp_avg") => ms.reduce((a, m) => a + (m[k] ?? 0), 0) / ms.length;
+  return {
+    ...ms[0], distance_km: sum("distance_km"), elapsed_s: sum("elapsed_s"), moving_s: sum("moving_s"), descent_m: sum("descent_m"),
+    avg_kmh: (sum("distance_km") / sum("moving_s")) * 3600, max_kmh: top("max_kmh"), ele_max: top("ele_max"),
+    ele_min: Math.min(...ms.map((m) => m.ele_min ?? 0)), hr_avg: mean("hr_avg"), hr_max: top("hr_max"),
+    temp_avg: mean("temp_avg"), temp_max: top("temp_max"), temp_min: Math.min(...ms.map((m) => m.temp_min ?? 0)), climb: null, stops: [],
+  };
 }
 
 function stats(pts: Pt[]) {
@@ -260,7 +310,7 @@ function init(): Store {
     }));
     const summary = addTrip(
       s,
-      { title: t.title, description: t.description, region: t.region, bike: t.bike, tags: t.tags, rating: t.rating, color: t.color },
+      { title: t.title, description: t.description, quote: t.quote ?? "", packing: t.packing ?? [], region: t.region, bike: t.bike, tags: t.tags, rating: t.rating, color: t.color },
       stages,
     );
     const { profile } = profileOf(stages);
@@ -341,11 +391,15 @@ function detail(s: Store, id: number): TripDetail {
       end_time: st.pts.at(-1)?.t ? new Date(st.pts.at(-1)!.t!).toISOString() : null,
       start_km: starts[i],
       geometry: [sample(st.pts, 900).map((p) => [p.lat, p.lon])],
+      activity: "gravel_cycling",
+      garmin_url: null,
+      metrics: demoMetrics(st.pts),
     };
   });
   return {
     ...t.summary,
     stages,
+    metrics: demoTotal(stages.map((x) => x.metrics!)),
     profile,
     photos: s.photos.filter((p) => p.trip_id === id).sort((a, b) => (a.taken_at ?? "z").localeCompare(b.taken_at ?? "z")),
     pois: s.pois.filter((p) => p.trip_id === id),
@@ -362,7 +416,7 @@ function demoSearch(s: ReturnType<typeof db>, query: string): SearchHit[] {
   const match = (...texts: string[]) => words.some((w) => plain(texts.join(" ")).includes(w));
   const trips: SearchHit[] = [...s.trips.values()]
     .map((t) => t.summary)
-    .filter((t) => match(t.title, t.region, t.tags, t.description))
+    .filter((t) => match(t.title, t.region, t.tags, t.description, t.quote, ...t.packing))
     .map((t) => ({
       trip_id: t.id, trip_title: t.title, poi_id: null, source: "diario", kind: null,
       title: t.title, snippet: t.description, score: 1,
@@ -403,7 +457,7 @@ export async function demoFetch(path: string, init: RequestInit): Promise<Respon
       if (fd.get("dry_run") === "true") return ok(summary);
       if (!summary.eligible) return fail(422, `${summary.rule}.`);
       const title = String(fd.get("title") || parsed[0].name);
-      const trip = addTrip(s, { title, description: "", region: "", bike: "", tags: "", rating: null, color: "#4C6A92" }, stages);
+      const trip = addTrip(s, { title, description: "", quote: "", packing: [], region: "", bike: "", tags: "", rating: null, color: "#4C6A92" }, stages);
       return ok(trip);
     } catch (e) {
       return fail(400, (e as Error).message);
@@ -427,6 +481,7 @@ export async function demoFetch(path: string, init: RequestInit): Promise<Respon
     }
   }
 
+  if ((m = path.match(/^\/api\/trips\/(\d+)\/gpx$/))) return ok(detail(s, Number(m[1])));
   if ((m = path.match(/^\/api\/trips\/(\d+)\/photos$/)) && init.body instanceof FormData) {
     const tripId = Number(m[1]);
     const files = init.body.getAll("files") as File[];

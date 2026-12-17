@@ -5,6 +5,7 @@ import math
 from bisect import bisect_left
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
+from typing import Any, NamedTuple
 from zoneinfo import ZoneInfo
 
 import gpxpy
@@ -17,8 +18,28 @@ MAX_GPX_BYTES = 50 * 1024 * 1024
 PROFILE_STEP_KM = 0.3
 OVERVIEW_POINTS = 160
 
-# Punto de traza: (lat, lon, altitud | None, epoch UTC | None)
-Point = tuple[float, float, float | None, float | None]
+
+class Point(NamedTuple):
+    """Punto de traza. Los sensores dependen del aparato: casi ningún GPX los trae todos."""
+
+    lat: float
+    lon: float
+    ele: float | None = None
+    epoch: float | None = None  # UTC
+    hr: float | None = None  # pulsaciones por minuto
+    temp: float | None = None  # °C
+    cadence: float | None = None  # pedaladas por minuto
+    power: float | None = None  # vatios
+
+
+# Nombre de la etiqueta en las extensiones de Garmin (y de otros, que las copian) → campo de `Point`.
+_SENSORS = {
+    "hr": "hr",
+    "atemp": "temp",
+    "cad": "cadence",
+    "power": "power",
+    "PowerInWatts": "power",
+}
 
 
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -38,6 +59,28 @@ def to_dt(epoch: float | None) -> datetime | None:
     return datetime.fromtimestamp(epoch, UTC) if epoch is not None else None
 
 
+def trimmed(values: list[Any]) -> list[Any]:
+    """Sin los `None` del final: la mayoría de puntos no tienen sensores y son miles."""
+    while values and values[-1] is None:
+        values.pop()
+    return values
+
+
+def _point(p: Any) -> Point:
+    sensors: dict[str, float] = {}
+    for extension in p.extensions:
+        for node in extension.iter():
+            name = _SENSORS.get(str(node.tag).rsplit("}", 1)[-1])
+            if name and node.text:
+                try:
+                    value = float(node.text)
+                except ValueError:
+                    continue
+                if math.isfinite(value) and (value > 0 or name != "hr"):  # 0 pulsaciones: banda suelta
+                    sensors[name] = value
+    return Point(p.latitude, p.longitude, p.elevation, _epoch(p.time), **sensors)
+
+
 @dataclass
 class Track:
     """Un fichero GPX: normalmente, una etapa."""
@@ -45,6 +88,7 @@ class Track:
     name: str
     filename: str
     segments: list[list[Point]] = field(default_factory=list)
+    activity: str = ""  # «cycling», «gravel_cycling»…
 
     @property
     def points(self) -> list[Point]:
@@ -88,13 +132,14 @@ def parse_gpx(data: bytes, filename: str = "track.gpx") -> Track:
     track = Track(name="", filename=filename)
     for trk in gpx.tracks:
         track.name = track.name or (trk.name or "")
+        track.activity = track.activity or (trk.type or "")
         for seg in trk.segments:
-            pts = [(p.latitude, p.longitude, p.elevation, _epoch(p.time)) for p in seg.points]
+            pts = [_point(p) for p in seg.points]
             if len(pts) >= 2:
                 track.segments.append(pts)
     if not track.segments:  # algunas apps exportan la ruta como <rte>
         for rte in gpx.routes:
-            pts = [(p.latitude, p.longitude, p.elevation, _epoch(p.time)) for p in rte.points]
+            pts = [_point(p) for p in rte.points]
             if len(pts) >= 2:
                 track.name = track.name or (rte.name or "")
                 track.segments.append(pts)
@@ -133,7 +178,7 @@ class TripAnalysis:
     reasons: list[str]
     rule: str
     stage_start_km: list[float]
-    profile: list[list[float]]  # [km, altitud, lat, lon]
+    profile: list[list[float | None]]  # ver build_profile
     profile_overview: list[list[float]]  # [km, altitud]
 
 
@@ -169,40 +214,59 @@ def analyze(tracks: list[Track], tz_name: str, min_km: float, min_days: int) -> 
         rule=f"Hacen falta más de {min_km:.0f} km o {min_days} días",
         stage_start_km=stage_start_km,
         profile=profile,
-        profile_overview=downsample([[p[0], p[1]] for p in profile], OVERVIEW_POINTS),
+        profile_overview=overview_of(profile),
     )
 
 
 def build_profile(
     tracks: list[Track], step_km: float = PROFILE_STEP_KM
-) -> tuple[list[float], list[list[float]]]:
+) -> tuple[list[float], list[list[float | None]]]:
     """Perfil continuo de todas las etapas: un punto cada `step_km`, con km acumulado.
 
+    Cada punto es [km, altitud, lat, lon, km/h, pulso, temperatura, cadencia, vatios]; los que faltan al
+    final se omiten. La velocidad es la media desde el punto anterior del perfil.
     Devuelve también el km en que empieza cada etapa. Si ningún punto tiene altitud,
     el perfil va vacío y la interfaz lo explica.
     """
     has_ele = any(p[2] is not None for t in tracks for p in t.points)
     starts: list[float] = []
-    profile: list[list[float]] = []
-    km = 0.0
+    profile: list[list[float | None]] = []
+    km = last_km = 0.0  # `last_km`: el del último punto del perfil
     last_ele = 0.0
+
+    def add(p: Point, since: float | None) -> None:
+        nonlocal last_km
+        speed = None
+        if since is not None and p.epoch is not None and p.epoch > since:
+            speed = round((km - last_km) / (p.epoch - since) * 3600, 1)
+            speed = speed if speed <= 100 else None  # salto del GPS
+        values = [speed, p.hr, p.temp, p.cadence, p.power]
+        profile.append([round(km, 3), round(last_ele, 1), round(p.lat, 5), round(p.lon, 5), *trimmed(values)])
+        last_km = km
+
     for t in tracks:
         starts.append(round(km, 3))
         for seg in t.segments:
             prev: Point | None = None
+            since: float | None = None  # hora del último punto del perfil, si es de este segmento
             for p in seg:
                 if prev is not None:
                     km += haversine_km(prev[0], prev[1], p[0], p[1])
                 prev = p
                 if p[2] is not None:
                     last_ele = p[2]
-                if has_ele and (not profile or km - profile[-1][0] >= step_km):
-                    profile.append([round(km, 3), round(last_ele, 1), round(p[0], 5), round(p[1], 5)])
+                if has_ele and (not profile or km - last_km >= step_km):
+                    add(p, since)
+                    since = p.epoch
     if has_ele and tracks:
         last = tracks[-1].segments[-1][-1]
-        if profile and profile[-1][0] < km:
-            profile.append([round(km, 3), round(last_ele, 1), round(last[0], 5), round(last[1], 5)])
+        if profile and round(last_km, 3) < round(km, 3):
+            add(last, None)
     return starts, profile
+
+
+def overview_of(profile: list[list[float | None]]) -> list[list[float]]:
+    return downsample([[p[0] or 0.0, p[1] or 0.0] for p in profile], OVERVIEW_POINTS)
 
 
 def downsample(points: list[list[float]], n: int) -> list[list[float]]:

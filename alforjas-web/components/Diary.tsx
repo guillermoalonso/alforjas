@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Icon } from "./Icons";
+import Pager from "./Pager";
 import { api, json } from "@/lib/api";
 import type { TripDetail, TripSummary } from "@/lib/types";
 
@@ -36,7 +37,7 @@ function Stars({ value, onChange, label }: { value: number; onChange?: (n: numbe
 }
 export { Stars };
 
-export default function Diary({ trip, onSaved }: { trip: TripDetail; onSaved: (t: TripSummary) => void }) {
+export default function Diary({ trip, onSaved, onDelete }: { trip: TripDetail; onSaved: (t: TripSummary) => void; onDelete: () => void }) {
   const [editing, setEditing] = useState(false);
   const [f, setF] = useState(trip);
   const [error, setError] = useState("");
@@ -55,6 +56,7 @@ export default function Diary({ trip, onSaved }: { trip: TripDetail; onSaved: (t
         body: json({
           title: f.title,
           description: f.description,
+          quote: f.quote.trim(),
           region: f.region,
           bike: f.bike,
           tags: f.tags,
@@ -71,22 +73,24 @@ export default function Diary({ trip, onSaved }: { trip: TripDetail; onSaved: (t
     }
   };
 
+  // Memorizado para que las páginas solo se vuelvan a medir cuando cambia el texto.
+  const paras = useMemo(
+    () => trip.description.split(/\n{2,}/).filter(Boolean).map((p, i) => <p key={i}>{p}</p>),
+    [trip.description],
+  );
+
   if (!editing) {
-    const paras = trip.description.split(/\n{2,}/).filter(Boolean);
     return (
-      <section className="block" aria-labelledby="diario">
+      <section className="block diary" aria-labelledby="diario">
         <div className="block-head">
-          <h2 id="diario">Diario</h2>
+          <h2 id="diario" className="sr-only">Diario</h2>
+          {trip.quote ? <blockquote className="quote">{trip.quote}</blockquote> : <span />}
           <button className="btn-quiet" onClick={() => (setF(trip), setEditing(true))}>
             <Icon name="edit" size={16} /> Editar
           </button>
         </div>
         {paras.length ? (
-          <div className="diary-text">
-            {paras.map((p, i) => (
-              <p key={i}>{p}</p>
-            ))}
-          </div>
+          <Pager label="el diario">{paras}</Pager>
         ) : (
           <button className="empty-invite" onClick={() => (setF(trip), setEditing(true))}>
             Cuenta cómo fue: el mejor momento, dónde comiste, qué cambiarías la próxima vez.
@@ -121,41 +125,49 @@ export default function Diary({ trip, onSaved }: { trip: TripDetail; onSaved: (t
   }
 
   return (
-    <section className="block" aria-labelledby="diario">
-      <form className="form" onSubmit={save}>
-        <h2 id="diario">Editar diario</h2>
-        <label>
-          Título
-          <input value={f.title} onChange={set("title")} required maxLength={200} />
-        </label>
-        <label>
-          Diario
-          <textarea className="read" rows={10} value={f.description} onChange={set("description")} placeholder="Deja una línea en blanco entre párrafos." />
-        </label>
+    <section className="block diary" aria-labelledby="diario">
+      <form className="form diary-form" onSubmit={save}>
+        <h2 id="diario" className="sr-only">Editar diario</h2>
         <div className="row">
+          <label>
+            Título
+            <input value={f.title} onChange={set("title")} required maxLength={200} />
+          </label>
           <label>
             Región
             <input value={f.region} onChange={set("region")} placeholder="Pirineo aragonés" />
           </label>
+        </div>
+        <label>
+          Frase que te motivó durante el viaje
+          <input value={f.quote} onChange={set("quote")} maxLength={500} placeholder="Un pedal y luego el otro" />
+        </label>
+        <label className="grow">
+          Diario
+          <textarea className="read" rows={5} value={f.description} onChange={set("description")} placeholder="Deja una línea en blanco entre párrafos." />
+        </label>
+        <div className="row">
           <label>
             Bici
             <input value={f.bike} onChange={set("bike")} placeholder="Gravel con alforjas" />
           </label>
+          <label>
+            Etiquetas, separadas por comas
+            <input value={f.tags} onChange={set("tags")} placeholder="bikepacking, montaña" />
+          </label>
         </div>
-        <label>
-          Etiquetas, separadas por comas
-          <input value={f.tags} onChange={set("tags")} placeholder="bikepacking, montaña" />
-        </label>
-        <Stars value={f.rating ?? 0} onChange={(n) => setF({ ...f, rating: n })} label="Valoración" />
-        <fieldset className="swatches">
-          <legend>Color de la ruta</legend>
-          {ROUTE_COLORS.map((c) => (
-            <label key={c} className="swatch" style={{ background: c }}>
-              <input type="radio" name="color" value={c} checked={f.color === c} onChange={() => setF({ ...f, color: c })} />
-              <span className="sr-only">{c}</span>
-            </label>
-          ))}
-        </fieldset>
+        <div className="row diary-look">
+          <Stars value={f.rating ?? 0} onChange={(n) => setF({ ...f, rating: n })} label="Valoración" />
+          <fieldset className="swatches">
+            <legend>Color de la ruta</legend>
+            {ROUTE_COLORS.map((c) => (
+              <label key={c} className="swatch" style={{ background: c }}>
+                <input type="radio" name="color" value={c} checked={f.color === c} onChange={() => setF({ ...f, color: c })} />
+                <span className="sr-only">{c}</span>
+              </label>
+            ))}
+          </fieldset>
+        </div>
         {error && <p className="error">{error}</p>}
         <div className="row-actions">
           <button className="btn" disabled={saving}>
@@ -163,6 +175,9 @@ export default function Diary({ trip, onSaved }: { trip: TripDetail; onSaved: (t
           </button>
           <button type="button" className="btn-quiet" onClick={() => setEditing(false)}>
             Cancelar
+          </button>
+          <button type="button" className="btn-danger diary-delete" onClick={onDelete}>
+            <Icon name="trash" size={16} /> Borrar viaje
           </button>
         </div>
       </form>

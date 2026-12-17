@@ -16,8 +16,17 @@ def make_gpx(
     ele0: float | None = 400,
     climb: float = 300,
     name: str = "Etapa",
+    sensors: str = "",
 ) -> bytes:
-    """Traza recta hacia el norte de `km` km. Sin `start`, sin horas; sin `ele0`, sin altitud."""
+    """Traza recta hacia el norte de `km` km. Sin `start`, sin horas; sin `ele0`, sin altitud.
+
+    `sensors`: XML dentro de la extensión de Garmin, igual en todos los puntos (`<gpxtpx:hr>120</gpxtpx:hr>`).
+    """
+    ext = (
+        f"<extensions><gpxtpx:TrackPointExtension>{sensors}</gpxtpx:TrackPointExtension></extensions>"
+        if sensors
+        else ""
+    )
     dlat = km / 111.2
     pts = []
     for i in range(n):
@@ -28,12 +37,12 @@ def make_gpx(
             if start
             else ""
         )
-        pts.append(f'<trkpt lat="{lat0 + dlat * f:.6f}" lon="{lon0:.6f}">{ele}{tm}</trkpt>')
+        pts.append(f'<trkpt lat="{lat0 + dlat * f:.6f}" lon="{lon0:.6f}">{ele}{tm}{ext}</trkpt>')
     return (
         '<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="test" '
-        f'xmlns="http://www.topografix.com/GPX/1/1"><trk><name>{name}</name><trkseg>'
-        + "".join(pts)
-        + "</trkseg></trk></gpx>"
+        'xmlns="http://www.topografix.com/GPX/1/1" '
+        'xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">'
+        f"<trk><name>{name}</name><type>cycling</type><trkseg>" + "".join(pts) + "</trkseg></trk></gpx>"
     ).encode()
 
 

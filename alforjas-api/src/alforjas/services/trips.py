@@ -1,8 +1,11 @@
 """Casos de uso de viajes. No saben nada de HTTP: reciben datos y una sesión, devuelven esquemas."""
 
 import asyncio
+import re
 from collections.abc import Sequence
+from dataclasses import asdict
 from datetime import date, datetime, time, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
@@ -10,12 +13,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from alforjas.core.config import Settings, get_settings
-from alforjas.core.errors import NotEligible, NotFound
+from alforjas.core.errors import BadInput, NotEligible, NotFound
 from alforjas.db.models import Photo, Poi, Stage, StageTrack, Trip
-from alforjas.domain import gpx
+from alforjas.domain import gpx, metrics
 from alforjas.embeddings import Embedder
 from alforjas.schemas import (
     ImportSummary,
+    Metrics,
     StageBrief,
     StageOut,
     StagePreview,
@@ -81,8 +85,11 @@ async def import_trip(
             "Las salidas cortas no se guardan."
         )
 
-    simplified = await asyncio.to_thread(
-        lambda: [(gpx.simplify(t.segments, 5), gpx.simplify(t.segments, 60)) for t in a.tracks]
+    simplified, measured = await asyncio.to_thread(
+        lambda: (
+            [(gpx.simplify(t.segments, 5), gpx.simplify(t.segments, 60)) for t in a.tracks],
+            [_measure(t) for t in a.tracks],
+        )
     )
     trip = Trip(
         title=(title.strip() or a.tracks[0].name or "Viaje sin nombre")[:200],
@@ -106,15 +113,101 @@ async def import_trip(
             start_km=a.stage_start_km[i],
             geometry_detail=detail,
             geometry_overview=overview,
+            activity=t.activity[:50],
+            metrics=measured[i],
         )
         trip.stages.append(stage)
     session.add(trip)
     await session.flush()  # ya tenemos ids de etapa
     for stage, t in zip(trip.stages, a.tracks, strict=True):
-        session.add(StageTrack(stage_id=stage.id, points=[[list(p) for p in seg] for seg in t.segments]))
+        session.add(StageTrack(stage_id=stage.id, points=_stored(t.segments)))
     await search_service.index_trip(session, embedder, trip)
     await session.commit()
     return TripSummary.model_validate(trip)
+
+
+def _measure(track: gpx.Track) -> dict[str, Any]:
+    return asdict(metrics.measure(track.segments))
+
+
+def _stored(segments: list[list[gpx.Point]]) -> list[list[list[float | None]]]:
+    # lat, lon, altitud y hora van siempre, aunque sean nulas: quien las lee cuenta con su posición.
+    return [[[*p[:4], *gpx.trimmed(list(p[4:]))] for p in seg] for seg in segments]
+
+
+def _add_sensors(track: gpx.Track, source: gpx.Track) -> bool:
+    """Copia los sensores de `source` a los puntos de la misma hora. Falso si no es la misma grabación."""
+    by_time = {p.epoch: p for p in source.points if p.epoch is not None}
+    if sum(p.epoch in by_time for p in track.points) < len(track.points) / 2:
+        return False
+    track.segments = [
+        [
+            p._replace(hr=s.hr, temp=s.temp, cadence=s.cadence, power=s.power)
+            if p.epoch is not None and (s := by_time.get(p.epoch))
+            else p
+            for p in seg
+        ]
+        for seg in track.segments
+    ]
+    track.activity = source.activity or track.activity
+    return True
+
+
+async def _rebuild(session: AsyncSession, trip: Trip, sources: Sequence[gpx.Track] = ()) -> None:
+    """Recalcula métricas y perfil desde las trazas guardadas, añadiendo antes los sensores de `sources`."""
+    stored = {
+        t.stage_id: t
+        for t in await session.scalars(select(StageTrack).join(Stage).where(Stage.trip_id == trip.id))
+    }
+    tracks = [
+        gpx.Track(
+            s.name,
+            s.source_filename,
+            [[gpx.Point(*p) for p in seg] for seg in stored[s.id].points],
+            s.activity,
+        )
+        for s in trip.stages
+    ]
+
+    def work() -> tuple[set[int], list[dict[str, Any]], list[list[float | None]]]:
+        done = {i for i, t in enumerate(tracks) for source in sources if _add_sensors(t, source)}
+        return done, [_measure(t) for t in tracks], gpx.build_profile(tracks)[1]
+
+    completed, measured, profile = await asyncio.to_thread(work)
+    if sources and not completed:
+        raise BadInput("Ese GPX no es de este viaje. Sube el mismo fichero con el que lo creaste.")
+    for i, (stage, track) in enumerate(zip(trip.stages, tracks, strict=True)):
+        stage.metrics, stage.activity = measured[i], track.activity[:50]
+        if i in completed:
+            stored[stage.id].points = _stored(track.segments)
+    trip.profile, trip.profile_overview = profile, gpx.overview_of(profile)
+
+
+async def complete_trip(
+    session: AsyncSession, trip_id: int, files: Sequence[tuple[str, bytes]]
+) -> TripDetail:
+    """Añade pulso, temperatura, etc. a un viaje guardado antes de que se leyeran. No toca nada más."""
+    trip = await _get(session, trip_id)
+    sources = await asyncio.to_thread(lambda: [gpx.parse_gpx(data, name) for name, data in files])
+    await _rebuild(session, trip, sources)
+    await session.commit()
+    return await get_trip(session, trip_id)
+
+
+async def recompute_all(session: AsyncSession) -> int:
+    """Para viajes guardados antes de que existieran las métricas. Se puede repetir."""
+    trip_ids = (await session.scalars(select(Trip.id).order_by(Trip.id))).all()
+    for trip_id in trip_ids:
+        await _rebuild(session, await _get(session, trip_id))
+        await session.commit()
+        session.expunge_all()  # las trazas son grandes: de una en una
+    return len(trip_ids)
+
+
+def _garmin_url(filename: str) -> str | None:
+    """Garmin Connect exporta `activity_<id>.gpx`, y ese id es el de la actividad."""
+    m = re.match(r"activity_(\d+)\b", filename)
+    return f"https://connect.garmin.com/modern/activity/{m[1]}" if m else None
 
 
 async def _get(session: AsyncSession, trip_id: int) -> Trip:
@@ -152,6 +245,7 @@ async def get_trip(session: AsyncSession, trip_id: int) -> TripDetail:
         )
     ).all()
     pois = (await session.scalars(select(Poi).where(Poi.trip_id == trip_id).order_by(Poi.day, Poi.id))).all()
+    known = [metrics.Metrics(**s.metrics) for s in trip.stages if s.metrics]
     return TripDetail(
         **TripSummary.model_validate(trip).model_dump(),
         stages=[
@@ -165,9 +259,13 @@ async def get_trip(session: AsyncSession, trip_id: int) -> TripDetail:
                 end_time=s.end_time,
                 start_km=s.start_km,
                 geometry=s.geometry_detail,
+                activity=s.activity,
+                garmin_url=_garmin_url(s.source_filename),
+                metrics=Metrics.model_validate(s.metrics) if s.metrics else None,
             )
             for s in trip.stages
         ],
+        metrics=Metrics.model_validate(metrics.combine(known)) if len(known) == len(trip.stages) else None,
         profile=trip.profile,
         photos=[photo_service.photo_out(p) for p in photos],
         pois=[poi_out(p) for p in pois],
@@ -194,6 +292,9 @@ async def get_sheet(session: AsyncSession, trip_id: int) -> TripSheet:
     return TripSheet(
         **trip.model_dump(include=set(TripBrief.model_fields)),
         description=trip.description,
+        quote=trip.quote,
+        packing=trip.packing,
+        metrics=trip.metrics,
         stages=[StageBrief.model_validate(s) for s in trip.stages],
         pois=trip.pois,
         photo_count=len(trip.photos),
@@ -210,7 +311,7 @@ async def update_trip(
         if v is None and k != "rating":
             continue  # null en un campo de texto = no tocarlo
         setattr(trip, k, v)
-    if changes.keys() & {"title", "description", "region", "tags", "bike"}:
+    if changes.keys() & {"title", "description", "quote", "packing", "region", "tags", "bike"}:
         await search_service.index_trip(session, embedder, trip)
     await session.commit()
     return TripSummary.model_validate(trip)

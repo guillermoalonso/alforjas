@@ -48,13 +48,23 @@ Lista ordenada del más reciente al más antiguo. Además de los campos de la fi
       "distance_km": 61.2, "elevation_gain_m": 980,
       "start_time": "…", "end_time": "…",
       "start_km": 0,                      // NUEVO: km acumulado donde empieza la etapa
-      "geometry": [[[lat, lon], …]] }     // simplificada (~5 m)
+      "geometry": [[[lat, lon], …]],      // simplificada (~5 m)
+      "activity": "cycling",              // tipo de Garmin; puede venir vacío
+      "garmin_url": "https://…",          // null si el fichero no es de Garmin Connect
+      "metrics": Metrics }                // null en etapas sin recalcular
   ],
-  "profile": [[0, 10, 43.36, -1.77], …],  // NUEVO: [km acumulado, altitud, lat, lon], un punto cada ~300 m
+  "metrics": Metrics,                     // del viaje entero; null si falta el de alguna etapa
+  "profile": [[0, 10, 43.36, -1.77], …],  // NUEVO: un punto cada ~300 m, ver abajo
   "photos": [Photo, …],
   "pois": [Poi, …]
 }
 ```
+
+Cada punto de `profile` es `[km acumulado, altitud, lat, lon, km/h, pulso, temperatura, cadencia, vatios]`.
+Desde el quinto valor pueden ser `null` o faltar.
+
+`Metrics` (en `lib/types.ts`): tiempos, velocidad, altitud, pulso, temperatura, cadencia, potencia, mayor
+subida y paradas largas. Lo que el GPX no trae es `null`.
 
 `profile` alimenta el perfil interactivo y el punto amarillo que se mueve por el mapa. Si el GPX
 no tiene altitud, devuelve `[]`: la interfaz muestra un aviso en lugar del perfil.
@@ -68,7 +78,13 @@ que se muestra tal cual. El frontend ya calcula una vista previa en el navegador
 
 ### `PATCH /api/trips/{id}` y `DELETE /api/trips/{id}`
 
-`PATCH` acepta cualquier subconjunto de `title, description, region, bike, tags, rating, color` y devuelve `TripSummary`.
+`PATCH` acepta cualquier subconjunto de `title, description, quote, packing, region, bike, tags, rating, color` y devuelve `TripSummary`.
+`packing` es la lista completa (hasta 200 textos de 100 caracteres) y sustituye a la anterior.
+
+### `POST /api/trips/{id}/gpx`
+
+`files` con los mismos GPX del viaje: añade los datos de sensores que falten y devuelve la ficha completa.
+`400` si no son de ese viaje.
 
 ## Fotos
 

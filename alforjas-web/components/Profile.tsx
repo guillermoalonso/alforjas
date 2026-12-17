@@ -16,7 +16,10 @@ interface Props {
   onPhotoClick: (p: Photo) => void;
 }
 
-const PAD = { l: 48, r: 12, t: 60, b: 30 };
+const PAD = { l: 48, r: 12, t: 50, b: 26 };
+
+/** Lo que se lee además de la altitud: posición en `ProfilePoint` y unidad. */
+const SENSORS = [[4, "km/h"], [5, "ppm"], [6, "°C"], [7, "rpm"], [8, "W"]] as const;
 
 /** Perfil de etapa interactivo: al recorrerlo, el punto se mueve en el mapa. */
 export default function Profile({ profile, stages, photos, pois, color, onHover, onPhotoClick }: Props) {
@@ -24,12 +27,12 @@ export default function Profile({ profile, stages, photos, pois, color, onHover,
   const [w, setW] = useState(0);
   const [idx, setIdx] = useState<number | null>(null);
   const [shown, setShown] = useState(false);
-  const H = 260;
+  const [H, setH] = useState(0); // la altura la decide el CSS, según el hueco que haya
 
   useLayoutEffect(() => {
     const el = wrap.current;
     if (!el) return;
-    const ro = new ResizeObserver(([e]) => setW(e.contentRect.width));
+    const ro = new ResizeObserver(([e]) => (setW(e.contentRect.width), setH(e.contentRect.height)));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -41,7 +44,7 @@ export default function Profile({ profile, stages, photos, pois, color, onHover,
   }, []);
 
   const geo = useMemo(() => {
-    if (profile.length < 2 || !w) return null;
+    if (profile.length < 2 || !w || !H) return null;
     const totalKm = profile[profile.length - 1][0] || 1;
     const eles = profile.map((p) => p[1]);
     const minE = Math.min(...eles);
@@ -62,7 +65,7 @@ export default function Profile({ profile, stages, photos, pois, color, onHover,
     const xTicks: number[] = [];
     for (let k = 0; k <= totalKm; k += kmStep) xTicks.push(k);
     return { totalKm, x, y, line, area, yTicks, xTicks, ih, iw };
-  }, [profile, w]);
+  }, [profile, w, H]);
 
   const photoMarks = useMemo(
     () =>
@@ -137,7 +140,7 @@ export default function Profile({ profile, stages, photos, pois, color, onHover,
             </g>
           ))}
           {geo.xTicks.map((k) => (
-            <text key={`x${k}`} x={geo.x(k)} y={H - 10} className="tick" textAnchor="middle">
+            <text key={`x${k}`} x={geo.x(k)} y={H - 8} className="tick" textAnchor="middle">
               {k === 0 ? "0 km" : n0(k)}
             </text>
           ))}
@@ -202,13 +205,15 @@ export default function Profile({ profile, stages, photos, pois, color, onHover,
       {hp && geo && (
         <div
           className="profile-readout"
-          style={{ left: Math.min(Math.max(geo.x(hp[0]), 70), w - 70) }}
+          // Se ancla al borde más cercano para no salirse, sea cual sea su ancho.
+          style={{ left: geo.x(hp[0]), transform: `translateX(-${(geo.x(hp[0]) / w) * 100}%)` }}
           aria-live="polite"
         >
           <strong>{n0(hp[1])} m</strong>
           <span>
             km {n1(hp[0])}
             {stages.length > 1 && `, día ${stageAt(hp[0]) + 1}`}
+            {SENSORS.map(([i, unit]) => hp[i] != null && `, ${n0(hp[i])} ${unit}`)}
           </span>
         </div>
       )}

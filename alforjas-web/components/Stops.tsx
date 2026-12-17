@@ -109,7 +109,7 @@ export default function Stops({
   return (
     <section className="block" aria-labelledby="paradas">
       <div className="block-head">
-        <h2 id="paradas">Paradas</h2>
+        <h2 id="paradas" className="sr-only">Paradas</h2>
         {!draft && (
           <button className="btn-quiet" onClick={() => open()}>
             <Icon name="plus" size={16} /> Añadir parada

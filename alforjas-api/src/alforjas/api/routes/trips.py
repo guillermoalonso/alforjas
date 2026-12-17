@@ -39,6 +39,15 @@ async def get_trip(trip_id: int, session: SessionDep) -> TripDetail:
     return await trips.get_trip(session, trip_id)
 
 
+@router.post("/{trip_id}/gpx")
+async def complete_trip(
+    trip_id: int,
+    session: SessionDep,
+    files: list[UploadFile] = File(..., description="Los mismos GPX con los que se creó el viaje"),
+) -> TripDetail:
+    return await trips.complete_trip(session, trip_id, await read_uploads(files, max_mb=50, max_files=30))
+
+
 @router.patch("/{trip_id}")
 async def update_trip(
     trip_id: int, body: TripUpdate, session: SessionDep, embedder: EmbedderDep

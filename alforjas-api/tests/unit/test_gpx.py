@@ -77,7 +77,7 @@ def test_profile_is_continuous_and_overview_is_small() -> None:
     a = gpx.analyze(tracks, "Europe/Madrid", 100, 2)
     kms = [p[0] for p in a.profile]
     assert kms == sorted(kms) and kms[-1] == pytest.approx(120, abs=1.5)
-    assert all(len(p) == 4 for p in a.profile)
+    assert all(p[4] == pytest.approx(12, abs=0.5) for p in a.profile[1:200])  # 60 km en 5 h
     assert len(a.profile_overview) == gpx.OVERVIEW_POINTS and len(a.profile_overview[0]) == 2
 
 

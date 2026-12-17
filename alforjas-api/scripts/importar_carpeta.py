@@ -5,6 +5,7 @@ Solo usa la biblioteca estándar, así que se ejecuta con el `python3` del siste
 
     python3 importar_carpeta.py ~/gpx --solo-plan   # enseña los viajes que saldrían, sin subir nada
     python3 importar_carpeta.py ~/gpx               # los sube (pide la contraseña de la app)
+    python3 importar_carpeta.py ~/gpx --completar   # y añade pulso, temperatura… a los que ya estaban
 
 Dos ficheros van al mismo viaje si son del mismo día o de días seguidos y el segundo empieza cerca
 de donde acabó el primero. Los originales no se tocan. Se puede repetir: lo que ya está no se duplica.
@@ -210,26 +211,32 @@ class Client:
         self.call("/api/auth/login", json.dumps({"password": password}).encode(), "application/json")
 
     def upload(self, title: str, trip: list[Ride]) -> None:
+        self._send("/api/trips/import", trip, title)
+
+    def complete(self, trip_id: int, trip: list[Ride]) -> None:
+        self._send(f"/api/trips/{trip_id}/gpx", trip)
+
+    def _send(self, path: str, trip: list[Ride], title: str = "") -> None:
         boundary = uuid.uuid4().hex
         head = f"--{boundary}\r\nContent-Disposition: form-data; name="
-        body = bytearray(f'{head}"title"\r\n\r\n{title}\r\n'.encode())
+        body = bytearray(f'{head}"title"\r\n\r\n{title}\r\n'.encode() if title else b"")
         for ride in trip:
             safe = ride.filename.replace('"', "'")
             body += f'{head}"files"; filename="{safe}"\r\n'.encode()
             body += b"Content-Type: application/gpx+xml\r\n\r\n" + ride.data + b"\r\n"
         body += f"--{boundary}--\r\n".encode()
-        self.call("/api/trips/import", bytes(body), f"multipart/form-data; boundary={boundary}")
+        self.call(path, bytes(body), f"multipart/form-data; boundary={boundary}")
 
 
-def already_there(trip: list[Ride], existing: list[dict]) -> str | None:
-    """Título del viaje de la app que se solapa en el tiempo con este, si lo hay."""
+def already_there(trip: list[Ride], existing: list[dict]) -> dict | None:
+    """El viaje de la app que se solapa en el tiempo con este, si lo hay."""
     start, end = trip[0].points[0][2], max(r.points[-1][2] for r in trip)
     for other in existing:
         if other["start_time"] and other["end_time"]:
             other_start = datetime.fromisoformat(other["start_time"]).timestamp()
             other_end = datetime.fromisoformat(other["end_time"]).timestamp()
             if start <= other_end and other_start <= end:
-                return other["title"]
+                return other
     return None
 
 
@@ -268,6 +275,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("carpeta", type=Path)
     parser.add_argument("--api", default=API, help=f"dirección de la API (por defecto {API})")
     parser.add_argument("--solo-plan", action="store_true", help="enseña la agrupación y no sube nada")
+    parser.add_argument(
+        "--completar", action="store_true", help="añade los datos de los sensores a los viajes que ya están"
+    )
     args = parser.parse_args(argv)
     if not args.carpeta.is_dir():
         print(f"No existe la carpeta {args.carpeta}.")
@@ -294,14 +304,24 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     pending = []
+    incomplete = 0
     for trip in trips:
-        if title := already_there(trip, existing):
-            print(f"  Ya está en la app: {title_for(trip)} (se solapa con «{title}»).")
+        if other := already_there(trip, existing):
+            print(f"  Ya está en la app: {title_for(trip)} (se solapa con «{other['title']}»)", end="")
+            if args.completar:
+                print(" … ", end="", flush=True)
+                try:
+                    client.complete(other["id"], trip)
+                    print("completado", end="")
+                except (RuntimeError, OSError) as error:
+                    incomplete += 1
+                    print(f"FALLÓ: {error}", end="")
+            print(".")
         else:
             pending.append(trip)
     if not pending:
         print("No queda nada por subir.")
-        return 0
+        return 1 if incomplete else 0
     if input(f"\n¿Subir {len(pending)} viajes a {args.api}? [s/N] ").strip().lower() not in ("s", "si", "sí"):
         print("No se ha subido nada.")
         return 0
@@ -319,7 +339,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\nSubidos {len(pending) - failed} de {len(pending)}.")
     if failed:
         print("Puedes volver a ejecutar el comando: solo se subirán los que faltan.")
-    return 1 if failed else 0
+    return 1 if failed or incomplete else 0
 
 
 if __name__ == "__main__":
