@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from alforjas.core.errors import NotFound
 from alforjas.db.models import Poi, Trip
 from alforjas.embeddings import Embedder
-from alforjas.schemas import PoiIn, PoiOut, PoiUpdate
+from alforjas.schemas import PoiIn, PoiKind, PoiOut, PoiUpdate
 
 from . import search as search_service
 
@@ -37,8 +37,11 @@ def _values(data: dict[str, object]) -> dict[str, object]:
     return data
 
 
-async def list_all(session: AsyncSession) -> list[PoiOut]:
-    return [poi_out(p) for p in await session.scalars(select(Poi).order_by(Poi.trip_id, Poi.day, Poi.id))]
+async def list_all(session: AsyncSession, kind: PoiKind | None = None) -> list[PoiOut]:
+    query = select(Poi).order_by(Poi.trip_id, Poi.day, Poi.id)
+    if kind:
+        query = query.where(Poi.kind == kind)
+    return [poi_out(p) for p in await session.scalars(query)]
 
 
 async def create(session: AsyncSession, trip_id: int, data: PoiIn, embedder: Embedder) -> PoiOut:

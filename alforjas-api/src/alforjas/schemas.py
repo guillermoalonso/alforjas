@@ -100,6 +100,38 @@ class TripDetail(TripSummary):
     pois: list[PoiOut]
 
 
+# ── Para asistentes (MCP) ────────────────────────────────────────────────
+# Sin geometrías, perfiles ni colores: gastarían contexto del modelo sin decirle nada.
+class TripBrief(Out):
+    id: int
+    title: str
+    region: str
+    bike: str
+    tags: str
+    rating: int | None
+    distance_km: float
+    elevation_gain_m: float
+    days: int
+    start_time: datetime | None
+    end_time: datetime | None
+
+
+class StageBrief(Out):
+    name: str
+    distance_km: float
+    elevation_gain_m: float
+    start_time: datetime | None
+    end_time: datetime | None
+
+
+class TripSheet(TripBrief):
+    description: str
+    stages: list[StageBrief]
+    pois: list[PoiOut]
+    photo_count: int
+    photo_captions: list[str]
+
+
 class StagePreview(BaseModel):
     name: str
     filename: str

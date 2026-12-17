@@ -64,6 +64,19 @@ docker compose run --rm api alforjas reindex
 
 Carga una segunda copia del modelo (~300 MB): en un servidor de 1 GB hace falta swap.
 
+## Conectar un asistente (MCP, opcional)
+
+En el servidor, crea el token sin mostrarlo y reinicia la API:
+
+```bash
+echo "MCP_TOKEN=$(openssl rand -hex 32)" >> .env
+docker compose up -d
+```
+
+Para copiarlo a tu ordenador, míralo con `grep MCP_TOKEN .env`. **Da acceso a leer todos tus viajes: no
+lo pegues en un chat.** Los comandos para Claude Code están en el [README](../README.md#asistentes-mcp);
+la dirección es `https://api.tudominio.com/mcp`. Para revocarlo, cambia el valor y repite `up -d`.
+
 ## Copia de seguridad
 
 Base de datos y fotos viven en volúmenes de Docker. **`docker compose down -v` los borra.**

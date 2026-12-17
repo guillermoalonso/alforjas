@@ -48,6 +48,22 @@ uv run alforjas reindex                        # en local
 docker compose run --rm api alforjas reindex   # en Docker
 ```
 
+## Asistentes (MCP)
+
+La API puede ofrecer tus viajes a un asistente como Claude Code, **solo para leer**. Está apagado hasta
+que pongas en `.env` un `MCP_TOKEN` (`uv run alforjas secret-key` genera uno) y reinicies. Después, en el
+ordenador donde uses Claude Code:
+
+```bash
+read -rsp "Token: " T; echo
+claude mcp add --scope user --transport http alforjas http://localhost:8000/mcp \
+  --header "Authorization: Bearer $T"
+unset T
+```
+
+Pregúntale «¿dónde dormimos en el Pirineo?». Lo que lea de tus diarios se envía al proveedor del modelo
+que uses. El porqué del diseño, en el [ADR 0006](docs/adr/0006-servidor-mcp.md).
+
 ## Carga masiva
 
 Para subir de golpe una carpeta de GPX (por ejemplo, un histórico exportado de Garmin Connect):
@@ -88,6 +104,7 @@ src/alforjas/
   domain/       GPX, perfil y EXIF (funciones puras)
   db/           modelos SQLAlchemy y sesión
   core/         configuración, seguridad, logs, errores
+  mcp_server.py herramientas de solo lectura para asistentes
 migrations/     Alembic
 tests/          unit/ (sin BD) y api/ (contra Postgres)
 docs/           FASES.md y decisiones de arquitectura (adr/)
