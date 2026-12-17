@@ -71,10 +71,11 @@ async def _replace(
 
 
 async def index_trip(session: AsyncSession, embedder: Embedder, trip: Trip) -> None:
-    """Ficha (región, etiquetas, bici y nombres de etapa) y diario. `trip.stages` debe estar cargado."""
+    """Ficha (región, etiquetas, bici y etapas), diario, frase y equipaje. Necesita `trip.stages` cargado."""
     places = dict.fromkeys(s.name for s in trip.stages)  # sin repetidos y en orden
     card = " · ".join(filter(None, [trip.region, trip.tags, trip.bike, *places]))
-    contents = split_text(card) + split_text(trip.description or "")
+    packing = f"Equipaje: {', '.join(trip.packing)}" if trip.packing else ""
+    contents = [c for part in (card, trip.description, trip.quote, packing) for c in split_text(part or "")]
     await _replace(session, embedder, trip.id, None, trip.title, contents or [""])
 
 

@@ -2,13 +2,38 @@
 export type Segments = number[][][];
 /** Perfil resumido: [km, altitud] */
 export type ProfileLite = [number, number][];
-/** Perfil detallado: [km acumulado, altitud, lat, lon] */
-export type ProfilePoint = [number, number, number, number];
+/** Perfil detallado: [km acumulado, altitud, lat, lon, km/h, pulso, °C, rpm, W]. Desde km/h pueden faltar. */
+export type ProfilePoint = [number, number, number, number, ...(number | null)[]];
+
+/** Datos de una etapa o del viaje entero. Nulo = el GPX no lo trae. */
+export interface Metrics {
+  distance_km: number;
+  elapsed_s: number | null;
+  moving_s: number | null;
+  avg_kmh: number | null;
+  max_kmh: number | null;
+  descent_m: number | null;
+  ele_min: number | null;
+  ele_max: number | null;
+  hr_avg: number | null;
+  hr_max: number | null;
+  temp_avg: number | null;
+  temp_min: number | null;
+  temp_max: number | null;
+  cadence_avg: number | null;
+  cadence_max: number | null;
+  power_avg: number | null;
+  power_max: number | null;
+  climb: { start_km: number; length_km: number; gain_m: number; grade_pct: number } | null;
+  stops: { start: string; minutes: number; km: number }[];
+}
 
 export interface TripSummary {
   id: number;
   title: string;
   description: string;
+  quote: string;
+  packing: string[];
   region: string;
   bike: string;
   tags: string;
@@ -37,6 +62,9 @@ export interface Stage {
   end_time: string | null;
   start_km: number;
   geometry: Segments;
+  activity: string;
+  garmin_url: string | null;
+  metrics: Metrics | null;
 }
 
 export interface Photo {
@@ -72,6 +100,7 @@ export interface Poi {
 
 export interface TripDetail extends TripSummary {
   stages: Stage[];
+  metrics: Metrics | null;
   profile: ProfilePoint[];
   photos: Photo[];
   pois: Poi[];

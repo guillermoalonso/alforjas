@@ -43,6 +43,8 @@ class Trip(Base):
     region: Mapped[str] = mapped_column(String(200), default="")
     bike: Mapped[str] = mapped_column(String(200), default="")
     tags: Mapped[str] = mapped_column(String(500), default="")
+    quote: Mapped[str] = mapped_column(String(500), default="")  # la frase que motivó durante el viaje
+    packing: Mapped[list[str]] = mapped_column(JSONB, default=list)  # lo que se llevó, en su orden
     rating: Mapped[int | None] = mapped_column(SmallInteger)
     color: Mapped[str] = mapped_column(String(7), default="#2F4858")
     distance_km: Mapped[float] = mapped_column(Float, default=0)
@@ -50,7 +52,8 @@ class Trip(Base):
     days: Mapped[int] = mapped_column(Integer, default=1)
     start_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     end_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # [[km, altitud, lat, lon], ...] cada ~300 m — perfil interactivo de la ficha
+    # Perfil interactivo de la ficha, un punto cada ~300 m:
+    # [[km, altitud, lat, lon, km/h, pulso, temperatura, cadencia, vatios], ...]
     profile: Mapped[JsonList] = mapped_column(JSONB, default=list)
     # [[km, altitud], ...] ~160 puntos — silueta de la portada
     profile_overview: Mapped[JsonList] = mapped_column(JSONB, default=list)
@@ -79,6 +82,9 @@ class Stage(Base):
     start_km: Mapped[float] = mapped_column(Float, default=0)
     geometry_detail: Mapped[JsonList] = mapped_column(JSONB)  # simplificada a ~5 m
     geometry_overview: Mapped[JsonList] = mapped_column(JSONB)  # simplificada a ~60 m
+    activity: Mapped[str] = mapped_column(String(50), default="")  # «cycling», «gravel_cycling»…
+    # domain/metrics.Metrics. Nulo en etapas anteriores a esta columna: `alforjas recompute` lo rellena.
+    metrics: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
 
     trip: Mapped[Trip] = relationship(back_populates="stages")
 
@@ -92,7 +98,8 @@ class StageTrack(Base):
     __tablename__ = "stage_track"
 
     stage_id: Mapped[int] = mapped_column(ForeignKey("stage.id", ondelete="CASCADE"), primary_key=True)
-    points: Mapped[JsonList] = mapped_column(JSONB)  # [[[lat, lon, ele, epoch], ...], ...] por segmento
+    # Por segmento, los campos de domain/gpx.Point sin los sensores nulos del final.
+    points: Mapped[JsonList] = mapped_column(JSONB)
 
 
 class Photo(Base):

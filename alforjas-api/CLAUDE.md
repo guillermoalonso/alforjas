@@ -44,6 +44,7 @@ core/      Configuración (Settings), seguridad, logs, errores.
 - CPU pesada (GPX, imágenes, embeddings) en `asyncio.to_thread`.
 - Si un texto nuevo debe poder buscarse, se indexa en la misma transacción (`services/search.py`).
 - Los tests no usan el modelo real: `tests/fakes.py`.
+- Las trazas guardadas (`stage_track`) son la fuente: métricas y perfil se rehacen con `alforjas recompute`.
 - Dinero en `Decimal`/`Numeric`. Fechas siempre con zona horaria (UTC en la BD).
 - Nada de secretos en código ni en logs. Toda configuración por `Settings`.
 - Cada cambio de comportamiento lleva su test. Los tests de API van contra Postgres real.

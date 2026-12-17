@@ -90,4 +90,4 @@ def test_trip_already_in_the_app_is_detected() -> None:
     same = {"title": "Pirineo", "start_time": START.isoformat(), "end_time": START.isoformat()}
     other = {**same, "start_time": "2024-01-01T00:00:00Z", "end_time": "2024-01-02T00:00:00Z"}
     assert tool.already_there(trip, [other]) is None
-    assert tool.already_there(trip, [other, same]) == "Pirineo"
+    assert tool.already_there(trip, [other, same]) is same

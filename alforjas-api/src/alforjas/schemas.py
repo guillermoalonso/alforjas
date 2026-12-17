@@ -4,9 +4,9 @@ Separar estos modelos de los de la BD permite cambiar el esquema sin romper el c
 """
 
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_serializer
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints, field_serializer
 
 PoiKind = Literal["alojamiento", "comida", "actividad", "agua", "taller", "camping", "transporte", "otro"]
 LocationSource = Literal["exif", "track", "manual"]
@@ -26,10 +26,49 @@ class Ok(BaseModel):
 
 
 # ── Viajes ───────────────────────────────────────────────────────────────
+class Stop(Out):
+    start: datetime
+    minutes: int
+    km: float
+
+
+class Climb(Out):
+    start_km: float
+    length_km: float
+    gain_m: int
+    grade_pct: float
+
+
+class Metrics(Out):
+    """Nulo = el GPX no lo trae. El significado de cada campo, en domain/metrics.py."""
+
+    distance_km: float
+    elapsed_s: int | None
+    moving_s: int | None
+    avg_kmh: float | None
+    max_kmh: float | None
+    descent_m: int | None
+    ele_min: int | None
+    ele_max: int | None
+    hr_avg: int | None
+    hr_max: int | None
+    temp_avg: float | None
+    temp_min: float | None
+    temp_max: float | None
+    cadence_avg: int | None
+    cadence_max: int | None
+    power_avg: int | None
+    power_max: int | None
+    climb: Climb | None
+    stops: list[Stop]
+
+
 class TripSummary(Out):
     id: int
     title: str
     description: str
+    quote: str
+    packing: list[str]
     region: str
     bike: str
     tags: str
@@ -58,6 +97,9 @@ class StageOut(Out):
     end_time: datetime | None
     start_km: float
     geometry: list[list[list[float]]]
+    activity: str
+    garmin_url: str | None
+    metrics: Metrics | None
 
 
 class PhotoOut(Out):
@@ -95,7 +137,8 @@ class PoiOut(Out):
 
 class TripDetail(TripSummary):
     stages: list[StageOut]
-    profile: list[list[float]]
+    metrics: Metrics | None  # del viaje entero; nulo si falta el de alguna etapa
+    profile: list[list[float | None]]
     photos: list[PhotoOut]
     pois: list[PoiOut]
 
@@ -122,10 +165,14 @@ class StageBrief(Out):
     elevation_gain_m: float
     start_time: datetime | None
     end_time: datetime | None
+    metrics: Metrics | None
 
 
 class TripSheet(TripBrief):
     description: str
+    quote: str
+    packing: list[str]
+    metrics: Metrics | None
     stages: list[StageBrief]
     pois: list[PoiOut]
     photo_count: int
@@ -156,6 +203,10 @@ class ImportSummary(BaseModel):
 class TripUpdate(BaseModel):
     title: str | None = Field(None, min_length=1, max_length=200)
     description: str | None = Field(None, max_length=50_000)
+    quote: str | None = Field(None, max_length=500)
+    packing: (
+        list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]] | None
+    ) = Field(None, max_length=200)
     region: str | None = Field(None, max_length=200)
     bike: str | None = Field(None, max_length=200)
     tags: str | None = Field(None, max_length=500)

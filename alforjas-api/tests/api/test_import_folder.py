@@ -18,4 +18,10 @@ async def test_bulk_upload_body_is_accepted(auth: httpx.AsyncClient) -> None:
     assert r.json()["title"] == "Pirineo, año 2" and r.json()["days"] == 2
 
     existing = (await auth.get("/api/trips")).json()
-    assert tool.already_there([ride("d1.gpx", 0)], existing) == "Pirineo, año 2"
+    found = tool.already_there([ride("d1.gpx", 0)], existing)
+    assert found["title"] == "Pirineo, año 2"
+
+    client.complete(found["id"], [ride("d1.gpx", 0)])
+    assert sent["path"] == f"/api/trips/{found['id']}/gpx"
+    r = await auth.post(sent["path"], content=sent["body"], headers={"Content-Type": sent["content_type"]})
+    assert r.status_code == 200, r.text

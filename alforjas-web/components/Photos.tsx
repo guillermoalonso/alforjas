@@ -84,7 +84,7 @@ export default function Photos({
   return (
     <section className="block" aria-labelledby="fotos">
       <div className="block-head">
-        <h2 id="fotos">Fotos</h2>
+        <h2 id="fotos" className="sr-only">Fotos</h2>
         <label className="btn-quiet file-btn">
           <Icon name="camera" size={16} /> Añadir fotos
           <input

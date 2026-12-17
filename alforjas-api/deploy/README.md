@@ -62,7 +62,13 @@ Tras la primera actualización que trae la búsqueda, si ya tenías viajes:
 docker compose run --rm api alforjas reindex
 ```
 
-Carga una segunda copia del modelo (~300 MB): en un servidor de 1 GB hace falta swap.
+Y tras la que trae los datos del GPX (tiempos, velocidad, altitud):
+
+```bash
+docker compose run --rm api alforjas recompute
+```
+
+`reindex` carga una segunda copia del modelo (~300 MB): en un servidor de 1 GB hace falta swap.
 
 ## Conectar un asistente (MCP, opcional)
 
