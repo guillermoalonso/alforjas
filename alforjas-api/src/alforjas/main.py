@@ -1,12 +1,14 @@
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.routing import Route
 
 from alforjas import __version__
+from alforjas.api.deps import get_embedder
 from alforjas.api.routes import auth, health, photos, pois, search, trips
 from alforjas.core.config import get_settings
 from alforjas.core.errors import DomainError
@@ -15,9 +17,11 @@ from alforjas.db.session import dispose_engine
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    mcp_running: AbstractAsyncContextManager[None] = getattr(app.state, "mcp_running", nullcontext())
     log.info("startup", version=__version__)
-    yield
+    async with mcp_running:
+        yield
     await dispose_engine()
 
 
@@ -62,6 +66,16 @@ def create_app() -> FastAPI:
 
     for r in (health.router, auth.router, trips.router, photos.router, pois.router, search.router):
         app.include_router(r)
+
+    if settings.mcp_token:
+        # Importado aquí: quien no lo usa no paga su memoria.
+        from alforjas.mcp_server import create_mcp, http_endpoint
+
+        mcp = create_mcp(lambda: get_embedder(settings))  # el mismo modelo ya cargado que usa la API
+        endpoint = http_endpoint(mcp, settings.mcp_token.get_secret_value())
+        # Solo POST: un GET abriría un canal de avisos que aquí nunca envía nada y no se cierra.
+        app.router.routes.append(Route("/mcp", endpoint, methods=["POST"]))
+        app.state.mcp_running = mcp.session_manager.run()
     return app
 
 

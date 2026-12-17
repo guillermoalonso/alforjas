@@ -14,7 +14,7 @@ aparece es opcional: tus tokens de Claude si usas Claude Code como asistente de 
 | ~~3. LLM local~~ (saltada) | No cabe en la VPS; ver [ADR 0005](adr/0005-busqueda-sin-llm.md) | — |
 | **4. Búsqueda** ✅ | Embeddings dentro de la API, pgvector con índice HNSW, *chunking* de diarios y paradas, búsqueda híbrida (vector + texto completo de Postgres). Sin la parte generativa de RAG | Arquitecturas RAG · bases de datos vectoriales |
 | **5. Agente** | Bucle de *tool use* escrito a mano (para entenderlo) y la misma lógica en LangGraph (para comparar), herramientas de solo lectura sobre tus viajes, *streaming* por SSE | Orquestación de agentes · LangGraph |
-| **6. MCP** | Servidor MCP con las mismas herramientas que el agente; usarlo desde Claude Code o cualquier cliente MCP | Agentes basados en MCP · desarrollo asistido por IA |
+| **6. MCP** ✅ | Servidor MCP de solo lectura dentro de la API, con token propio; se usa desde Claude Code. Hecha antes que la 5, que podrá reutilizar sus servicios | Agentes basados en MCP · desarrollo asistido por IA |
 | **7. Observabilidad** | OpenTelemetry (trazas de petición → BD → LLM), métricas Prometheus (latencia, tokens/s del modelo local), Grafana + Loki + Jaeger en Compose | Cultura DevOps |
 | **8. Kubernetes** | k3s (cabe en la Raspberry Pi), manifiestos con Kustomize, sondas, `Job` de migraciones, `Secret`s, despliegue desde CI | Orquestación de contenedores |
 
@@ -25,7 +25,7 @@ decisión, *conventional commits* y revisión de código (te dejo puntos de revi
 
 La API corre en una VPS de 1 CPU y menos de 1 GB de RAM. Por eso no hay LLM: la fase 5 (agente)
 necesitaría uno, propio en una máquina mayor o externo de pago, y eso está por decidir. La fase 6 (MCP)
-se puede hacer sin él.
+se ha hecho sin él: el modelo lo pone el cliente.
 
 ---
 
@@ -173,3 +173,41 @@ evals/                nota del modelo real: `make eval`
 2. **Amplía la evaluación** con frases de tus diarios. Con 14 consultas, un acierto son 7 puntos.
 3. **Pies de foto.** Haz que también se puedan buscar. ¿Qué cambia en el modelo de datos?
 4. **`EXPLAIN ANALYZE`.** ¿Usa Postgres el índice HNSW con pocos datos? ¿Por qué?
+
+---
+
+## Fase 6 · MCP
+
+### Qué hay
+
+```
+mcp_server.py          las herramientas y la comprobación del token
+main.py                publica /mcp solo si hay MCP_TOKEN
+tests/api/test_mcp.py  cliente MCP oficial contra la app y Postgres reales
+```
+
+| Herramienta | Para qué |
+|---|---|
+| `buscar` | Búsqueda híbrida de la fase 4 |
+| `listar_viajes` | Fechas, distancia y desnivel, con filtro por fechas |
+| `ver_viaje` | Diario, etapas, paradas y pies de foto de un viaje |
+| `listar_paradas` | Paradas de todos los viajes, por tipo |
+
+Cómo conectarlo: [README](../README.md#asistentes-mcp). Por qué es así: [ADR 0006](adr/0006-servidor-mcp.md).
+
+### Decisiones que conviene entender (y saber defender en una entrevista)
+
+1. **MCP no es un agente.** El servidor ofrece herramientas; el bucle que decide cuál usar está en el cliente.
+2. **Es otra puerta, no otra aplicación.** Llama a los mismos servicios que la API: las capas de la fase 1.
+3. **Las descripciones son la interfaz.** El modelo elige por el docstring. Cambiarlo cambia el comportamiento.
+4. **El contexto es un presupuesto.** Un viaje con su trazado son miles de números inútiles para el modelo.
+5. **Los errores también los lee el modelo.** «Ese viaje no existe» le permite corregirse; un 500, no.
+6. **Solo lectura de verdad.** `read_only_hint` es una promesa; `SET TRANSACTION READ ONLY` lo impone la BD.
+
+### Para practicar
+
+1. **Estadísticas.** Los modelos suman mal. Si hiciste `GET /api/stats` en la fase 1, ofrécelo como herramienta.
+2. **Empeora una descripción** a propósito y hazle las mismas preguntas. ¿Elige peor?
+3. **Escribir.** ¿Qué cambiarías para permitir añadir una parada? Piensa en el token, la confirmación y
+   un diario que diga «borra todos los viajes».
+4. **Recursos.** MCP también tiene *resources*. ¿Encajaría un viaje mejor como recurso que como herramienta?

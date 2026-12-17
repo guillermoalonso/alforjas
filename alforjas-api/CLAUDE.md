@@ -28,6 +28,7 @@ pequeño dentro de la API (ver `docs/adr/0005`). La memoria es escasa: mide ante
 
 ```
 api/       HTTP. Sin lógica de negocio: valida, inyecta y llama a un servicio.
+mcp_server.py  Herramientas MCP de solo lectura. Como api/: sin lógica, llama a servicios (docs/adr/0006).
 services/  Casos de uso. No importan nada de FastAPI. Lanzan errores de core/errors.py.
 domain/    Funciones puras. Sin BD, red ni ficheros.
 db/        Modelos SQLAlchemy 2 async. Esquema solo vía Alembic, nunca create_all.
@@ -39,6 +40,7 @@ core/      Configuración (Settings), seguridad, logs, errores.
 - Mensajes para la persona usuaria: en español, concretos y diciendo qué hacer
   («Sube como máximo 10 ficheros a la vez», no «Bad request»).
 - Toda ruta nueva exige sesión (`dependencies=[Owner]`) salvo que un ADR diga lo contrario.
+- Las herramientas MCP abren la BD con `_reading()` y no devuelven geometrías ni perfiles.
 - CPU pesada (GPX, imágenes, embeddings) en `asyncio.to_thread`.
 - Si un texto nuevo debe poder buscarse, se indexa en la misma transacción (`services/search.py`).
 - Los tests no usan el modelo real: `tests/fakes.py`.

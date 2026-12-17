@@ -11,6 +11,7 @@ dependencies = [
     "fastapi[standard]>=0.168.0",
     "gpxpy>=1.6.2",
     "itsdangerous>=2.2.0",
+    "mcp>=2.3.0",
     "numpy>=2.5.5",
     "onnxruntime>=1.32.0",
     "pgvector>=0.5.1",

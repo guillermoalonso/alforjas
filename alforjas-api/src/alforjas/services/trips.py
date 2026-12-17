@@ -2,22 +2,27 @@
 
 import asyncio
 from collections.abc import Sequence
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from alforjas.core.config import Settings
+from alforjas.core.config import Settings, get_settings
 from alforjas.core.errors import NotEligible, NotFound
 from alforjas.db.models import Photo, Poi, Stage, StageTrack, Trip
 from alforjas.domain import gpx
 from alforjas.embeddings import Embedder
 from alforjas.schemas import (
     ImportSummary,
+    StageBrief,
     StageOut,
     StagePreview,
+    TripBrief,
     TripDetail,
     TripListItem,
+    TripSheet,
     TripSummary,
     TripUpdate,
 )
@@ -166,6 +171,33 @@ async def get_trip(session: AsyncSession, trip_id: int) -> TripDetail:
         profile=trip.profile,
         photos=[photo_service.photo_out(p) for p in photos],
         pois=[poi_out(p) for p in pois],
+    )
+
+
+async def list_briefs(
+    session: AsyncSession, since: date | None = None, until: date | None = None
+) -> list[TripBrief]:
+    """Solo las columnas que hacen falta: ni trazados ni perfiles salen de la BD."""
+    query = select(*(getattr(Trip, f) for f in TripBrief.model_fields))
+    # Los días son los de aquí, no los de UTC: una salida a las 00:30 es de ese día.
+    tz = ZoneInfo(get_settings().default_tz)
+    if since:
+        query = query.where(Trip.start_time >= datetime.combine(since, time.min, tz))
+    if until:
+        query = query.where(Trip.start_time < datetime.combine(until + timedelta(days=1), time.min, tz))
+    rows = await session.execute(query.order_by(Trip.start_time.desc().nulls_last(), Trip.id.desc()))
+    return [TripBrief.model_validate(r) for r in rows]
+
+
+async def get_sheet(session: AsyncSession, trip_id: int) -> TripSheet:
+    trip = await get_trip(session, trip_id)
+    return TripSheet(
+        **trip.model_dump(include=set(TripBrief.model_fields)),
+        description=trip.description,
+        stages=[StageBrief.model_validate(s) for s in trip.stages],
+        pois=trip.pois,
+        photo_count=len(trip.photos),
+        photo_captions=[p.caption for p in trip.photos if p.caption],
     )
 
 

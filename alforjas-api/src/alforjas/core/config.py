@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     cookie_secure: bool = True
     # Solo si frontend y API van en subdominios distintos y quieres compartir la cookie (".tudominio.com").
     cookie_domain: str | None = None
+    # Token del servidor MCP (`alforjas secret-key` genera uno). Sin él, `/mcp` no existe.
+    mcp_token: SecretStr | None = Field(None, min_length=32)
     # Orígenes del frontend con permiso para llamar a la API con cookies. Separados por comas.
     cors_origins: Annotated[list[str], NoDecode] = []
 
@@ -39,6 +41,11 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     log_json: bool = True
     debug: bool = False
+
+    @field_validator("mcp_token", mode="before")
+    @classmethod
+    def _empty_is_off(cls, v: object) -> object:
+        return v or None  # `MCP_TOKEN=` en el .env significa apagado
 
     @field_validator("cors_origins", mode="before")
     @classmethod
