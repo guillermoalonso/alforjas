@@ -32,7 +32,7 @@ mcp_server.py  Herramientas MCP de solo lectura. Como api/: sin lógica, llama a
 services/  Casos de uso. No importan nada de FastAPI. Lanzan errores de core/errors.py.
 domain/    Funciones puras. Sin BD, red ni ficheros.
 db/        Modelos SQLAlchemy 2 async. Esquema solo vía Alembic, nunca create_all.
-core/      Configuración (Settings), seguridad, logs, errores.
+core/      Configuración (Settings), seguridad, logs, telemetría, errores.
 ```
 
 ## Reglas
@@ -47,6 +47,8 @@ core/      Configuración (Settings), seguridad, logs, errores.
 - Las trazas guardadas (`stage_track`) son la fuente: métricas y perfil se rehacen con `alforjas recompute`.
 - Dinero en `Decimal`/`Numeric`. Fechas siempre con zona horaria (UTC en la BD).
 - Nada de secretos en código ni en logs. Toda configuración por `Settings`.
+- En métricas y trazas, nada que escriba la persona (búsquedas, parámetros de SQL, mensajes de error) ni
+  etiquetas con valores sin límite, como un id (`core/telemetry.py`, `docs/adr/0007`).
 - Cada cambio de comportamiento lleva su test. Los tests de API van contra Postgres real.
 - Decisiones de arquitectura nuevas: `docs/adr/NNNN-titulo.md`.
 - Commits con *conventional commits* (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`).

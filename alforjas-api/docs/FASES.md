@@ -15,7 +15,7 @@ aparece es opcional: tus tokens de Claude si usas Claude Code como asistente de 
 | **4. Búsqueda** ✅ | Embeddings dentro de la API, pgvector con índice HNSW, *chunking* de diarios y paradas, búsqueda híbrida (vector + texto completo de Postgres). Sin la parte generativa de RAG | Arquitecturas RAG · bases de datos vectoriales |
 | **5. Agente** | Bucle de *tool use* escrito a mano (para entenderlo) y la misma lógica en LangGraph (para comparar), herramientas de solo lectura sobre tus viajes, *streaming* por SSE | Orquestación de agentes · LangGraph |
 | **6. MCP** ✅ | Servidor MCP de solo lectura dentro de la API, con token propio; se usa desde Claude Code. Hecha antes que la 5, que podrá reutilizar sus servicios | Agentes basados en MCP · desarrollo asistido por IA |
-| **7. Observabilidad** | OpenTelemetry (trazas de petición → BD → LLM), métricas Prometheus (latencia, tokens/s del modelo local), Grafana + Loki + Jaeger en Compose | Cultura DevOps |
+| **7. Observabilidad** ✅ | OpenTelemetry (trazas de petición → BD y modelo de búsqueda), métricas Prometheus, Grafana + Loki + Jaeger en un Compose para tu ordenador | Cultura DevOps |
 | **8. Kubernetes** | k3s (cabe en la Raspberry Pi), manifiestos con Kustomize, sondas, `Job` de migraciones, `Secret`s, despliegue desde CI | Orquestación de contenedores |
 
 Transversal en todas las fases: `CLAUDE.md` con las reglas para agentes de código, ADR para cada
@@ -211,3 +211,46 @@ Cómo conectarlo: [README](../README.md#asistentes-mcp). Por qué es así: [ADR 
 3. **Escribir.** ¿Qué cambiarías para permitir añadir una parada? Piensa en el token, la confirmación y
    un diario que diga «borra todos los viajes».
 4. **Recursos.** MCP también tiene *resources*. ¿Encajaría un viaje mejor como recurso que como herramienta?
+
+---
+
+## Fase 7 · Observabilidad
+
+### Qué hay
+
+```
+core/telemetry.py       métricas, trazas y los eventos de SQLAlchemy
+core/logging.py         un middleware: log, métrica y traza de cada petición
+api/bearer.py           token para lo que no es un navegador (/mcp y /metrics)
+observability/          Compose y configuración de Prometheus, Grafana, Loki, Alloy y Jaeger
+tests/api/test_telemetry.py
+```
+
+| Señal | Pregunta que responde | Dónde |
+|---|---|---|
+| Métricas | ¿Va mal? ¿Desde cuándo? | Prometheus y Grafana |
+| Trazas | ¿En qué parte se va el tiempo? | Jaeger |
+| Logs | ¿Qué pasó exactamente en esta petición? | Loki, dentro de Grafana |
+
+Cómo arrancarlo: [README](../README.md#observabilidad). Por qué es así: [ADR 0007](adr/0007-observabilidad.md).
+
+### Decisiones que conviene entender (y saber defender en una entrevista)
+
+1. **Cardinalidad.** Cada combinación de etiquetas es una serie en memoria. Por eso la ruta va con su
+   plantilla y lo que prueban los bots cae todo en «(desconocida)».
+2. **Percentiles, no medias.** Una media de 50 ms puede esconder que 1 de cada 20 tarda 3 s. El histograma
+   guarda cubos, y el p95 se calcula al preguntar: es aproximado.
+3. **Prometheus pregunta; las trazas se envían.** Si la API no contesta, eso ya es un dato (`up == 0`).
+4. **El `trace_id` une las tres señales.** Del pico en el panel, al log, y de ahí a la traza.
+5. **La telemetría también filtra datos.** Una dirección con `?q=` acaba en un sistema con menos protección
+   que la BD. Un test busca el texto escrito dentro de las trazas.
+6. **Observar no puede romper.** Las trazas salen en segundo plano: sin Jaeger, la API responde igual.
+
+### Para practicar
+
+1. **Encuentra el N+1.** Abre en Jaeger la traza de un viaje con varias etapas. ¿Cuántas consultas hace?
+   ¿Crecen con las etapas?
+2. **Provoca una alerta.** Para Postgres (`docker compose stop db`), entra en la app y mira
+   <http://localhost:9090/alerts>.
+3. **Una métrica tuya.** Cuenta los GPX importados y cuántos se rechazan. ¿Qué etiquetas pondrías y cuáles no?
+4. **Define un objetivo** («el 99 % de las búsquedas en menos de 500 ms») y haz un panel que diga si se cumple.

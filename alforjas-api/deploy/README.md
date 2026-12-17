@@ -83,6 +83,26 @@ Para copiarlo a tu ordenador, míralo con `grep MCP_TOKEN .env`. **Da acceso a l
 lo pegues en un chat.** Los comandos para Claude Code están en el [README](../README.md#asistentes-mcp);
 la dirección es `https://api.tudominio.com/mcp`. Para revocarlo, cambia el valor y repite `up -d`.
 
+## Métricas (opcional)
+
+Grafana y compañía no caben en un servidor de 1 GB: se ejecutan en tu ordenador y consultan al servidor.
+En el servidor, crea el token sin mostrarlo y reinicia la API:
+
+```bash
+echo "METRICS_TOKEN=$(openssl rand -hex 32)" >> .env
+docker compose up -d
+```
+
+En tu ordenador, dentro de `alforjas-api/`, copia el ejemplo y pon en él tu dominio y el token (en el
+servidor, `grep METRICS_TOKEN .env`). Git ignora ese fichero:
+
+```bash
+cp observability/scrape.d/produccion.yml.example observability/scrape.d/produccion.yml
+chmod 644 observability/scrape.d/produccion.yml   # Prometheus lo lee con otro usuario
+```
+
+Arranca los paneles como dice el [README](../README.md#observabilidad) y elige «produccion» arriba.
+
 ## Copia de seguridad
 
 Base de datos y fotos viven en volúmenes de Docker. **`docker compose down -v` los borra.**

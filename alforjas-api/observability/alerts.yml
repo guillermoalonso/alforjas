@@ -1,0 +1,26 @@
+# Se ven en http://localhost:9090/alerts. Para que avisen al móvil haría falta Alertmanager.
+groups:
+  - name: alforjas
+    rules:
+      - alert: ApiCaida
+        expr: up == 0
+        for: 3m
+        annotations:
+          summary: "La API de {{ $labels.job }} no responde"
+      - alert: ErroresDelServidor
+        expr: sum by (job) (increase(alforjas_http_request_duration_seconds_count{status=~"5.."}[10m])) > 3
+        annotations:
+          summary: "Varios errores 5xx en 10 minutos en {{ $labels.job }}"
+      - alert: MemoriaAlta
+        expr: process_resident_memory_bytes > 500 * 1024 * 1024 # lo normal son ~300 MB con el modelo cargado
+        for: 10m
+        annotations:
+          summary: "La API de {{ $labels.job }} usa {{ $value | humanize1024 }}B"
+      - alert: BusquedaSinModelo
+        expr: increase(alforjas_embedding_failures_total[15m]) > 0
+        annotations:
+          summary: "El modelo falla en {{ $labels.job }}: se busca solo por palabras"
+      - alert: IntentosDeEntrada
+        expr: increase(alforjas_login_failures_total[15m]) > 10
+        annotations:
+          summary: "Muchas contraseñas incorrectas en {{ $labels.job }}"

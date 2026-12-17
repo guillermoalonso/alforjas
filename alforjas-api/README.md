@@ -64,6 +64,24 @@ unset T
 Pregúntale «¿dónde dormimos en el Pirineo?». Lo que lea de tus diarios se envía al proveedor del modelo
 que uses. El porqué del diseño, en el [ADR 0006](docs/adr/0006-servidor-mcp.md).
 
+## Observabilidad
+
+Métricas, trazas y logs en tu ordenador (hacen falta ~1,5 GB de RAM libres), con `.env` ya relleno:
+
+```bash
+docker compose -f docker-compose.yml -f observability/compose.yml up -d --build
+```
+
+| Dónde | Qué |
+|---|---|
+| <http://localhost:3001> | Grafana: el panel y los logs, con enlace a la traza de cada petición |
+| <http://localhost:16686> | Jaeger: en qué se va el tiempo de una petición, consulta a consulta |
+| <http://localhost:9090/alerts> | Prometheus: las alertas |
+
+La API no mide nada hacia fuera hasta que pones `METRICS_TOKEN` u `OTLP_TRACES_ENDPOINT`; este Compose los
+pone por ti. Para ver también el servidor: [deploy/README.md](deploy/README.md#métricas-opcional). El
+porqué del diseño, en el [ADR 0007](docs/adr/0007-observabilidad.md).
+
 ## Datos del GPX
 
 De cada etapa se calculan tiempos, velocidad, altitud, mayor subida y paradas largas; con los sensores que
@@ -117,9 +135,10 @@ src/alforjas/
   services/     casos de uso
   domain/       GPX, perfil y EXIF (funciones puras)
   db/           modelos SQLAlchemy y sesión
-  core/         configuración, seguridad, logs, errores
+  core/         configuración, seguridad, logs, métricas y trazas, errores
   mcp_server.py herramientas de solo lectura para asistentes
 migrations/     Alembic
+observability/  Prometheus, Grafana, Loki y Jaeger para tu ordenador
 tests/          unit/ (sin BD) y api/ (contra Postgres)
 docs/           FASES.md y decisiones de arquitectura (adr/)
 ```
