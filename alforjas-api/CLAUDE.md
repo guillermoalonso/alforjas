@@ -32,7 +32,7 @@ mcp_server.py  Herramientas MCP de solo lectura. Como api/: sin lógica, llama a
 services/  Casos de uso. No importan nada de FastAPI. Lanzan errores de core/errors.py.
 domain/    Funciones puras. Sin BD, red ni ficheros.
 db/        Modelos SQLAlchemy 2 async. Esquema solo vía Alembic, nunca create_all.
-core/      Configuración (Settings), seguridad, logs, errores.
+core/      Configuración (Settings), seguridad, logs, telemetría, errores.
 ```
 
 ## Reglas
@@ -47,12 +47,19 @@ core/      Configuración (Settings), seguridad, logs, errores.
 - Las trazas guardadas (`stage_track`) son la fuente: métricas y perfil se rehacen con `alforjas recompute`.
 - Dinero en `Decimal`/`Numeric`. Fechas siempre con zona horaria (UTC en la BD).
 - Nada de secretos en código ni en logs. Toda configuración por `Settings`.
+- En métricas y trazas, nada que escriba la persona (búsquedas, parámetros de SQL, mensajes de error) ni
+  etiquetas con valores sin límite, como un id (`core/telemetry.py`, `docs/adr/0007`).
 - Cada cambio de comportamiento lleva su test. Los tests de API van contra Postgres real.
 - Decisiones de arquitectura nuevas: `docs/adr/NNNN-titulo.md`.
 - Commits con *conventional commits* (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`).
 - En los workflows, las Actions de terceros se fijan por SHA de commit con la versión en un comentario
   (`uses: owner/action@<sha> # v1.2.3`), nunca por etiqueta. Dependabot las actualiza.
 - Los workflows piden permisos mínimos (`permissions: contents: read`) y solo elevan el job que lo necesite.
+- Producción es k3s (`deploy/k8s/`, `docs/adr/0008`); cada merge en `main` se despliega. Por eso las
+  migraciones deben funcionar con el código anterior (añadir antes que quitar): si falla, se vuelve atrás.
+- Los pods cumplen Pod Security `restricted` (sin root, disco de solo lectura salvo `/tmp` y `/data`).
+  Un ajuste nuevo de `Settings` va en `deploy/k8s/base/ajustes.env`; un secreto, en `secretos.sh` y en el
+  `env` del Deployment.
 
 ## Al terminar un cambio
 

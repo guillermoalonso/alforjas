@@ -1,0 +1,37 @@
+// Logs del contenedor de la API → Loki, con el nivel como etiqueta y el trace_id para saltar a Jaeger.
+
+discovery.docker "api" {
+  host = "unix:///var/run/docker.sock"
+  filter {
+    name   = "label"
+    values = ["com.docker.compose.service=api"]
+  }
+}
+
+loki.source.docker "api" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.docker.api.targets
+  labels     = {"service_name" = "alforjas-api"}
+  forward_to = [loki.process.json.receiver]
+}
+
+loki.process "json" {
+  stage.json {
+    expressions = {"level" = "", "trace_id" = ""}
+  }
+  // `level` tiene pocos valores: sirve de etiqueta. `trace_id` no se repite nunca: como etiqueta
+  // crearía un flujo por petición, así que va de metadato.
+  stage.labels {
+    values = {"level" = ""}
+  }
+  stage.structured_metadata {
+    values = {"trace_id" = ""}
+  }
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

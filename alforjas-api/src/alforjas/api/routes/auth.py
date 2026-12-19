@@ -4,6 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
 from alforjas.api.deps import Owner, SettingsDep, client_ip, get_limiter, get_signer
+from alforjas.core import telemetry
 from alforjas.core.security import COOKIE_NAME, LoginRateLimiter, SessionSigner, verify_password
 from alforjas.schemas import LoginIn, Ok
 
@@ -23,6 +24,7 @@ async def login(
     limiter.check(ip)
     if not verify_password(body.password, settings.admin_password_hash.get_secret_value()):
         limiter.fail(ip)
+        telemetry.LOGIN_FAILURES.inc()
         await asyncio.sleep(1)  # frena la fuerza bruta sin bloquear el servidor
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Contraseña incorrecta.")
     limiter.reset(ip)

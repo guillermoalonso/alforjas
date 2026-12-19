@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy.sql.selectable import Select
 
+from alforjas.core import telemetry
 from alforjas.core.errors import BadInput
 from alforjas.core.logging import log
 from alforjas.db.models import Poi, SearchChunk, Trip
@@ -39,7 +40,8 @@ _KIND_TEXT = {
 
 async def _embed(embedder: Embedder, texts: list[str]) -> list[list[float]] | None:
     try:
-        return await asyncio.to_thread(embedder.embed, texts)
+        with telemetry.observe_embedding(len(texts)):
+            return await asyncio.to_thread(embedder.embed, texts)
     except Exception as exc:  # cualquier fallo del modelo: se degrada a búsqueda por palabras
         log.warning("embeddings_no_disponibles", error=str(exc))
         return None
