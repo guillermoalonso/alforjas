@@ -1,0 +1,80 @@
+# Entrada desde Internet con Traefik (viene con k3s) y certificado de Let's Encrypt con cert-manager.
+# El dominio de ejemplo lo sustituye produccion/.
+#
+# Dos Ingress: uno en HTTPS (websecure) y otro en HTTP (web) que solo redirige. No se redirige todo el
+# puerto 80 en Traefik porque entonces cert-manager no podría validar el dominio por HTTP.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: redirigir-https
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: comprimir
+spec:
+  compress: {}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: cabeceras
+spec:
+  headers:
+    # Solo este nombre, sin subdominios: el resto de loraqua.com no es asunto de esta app.
+    stsSeconds: 31536000
+    contentTypeNosniff: true
+    referrerPolicy: no-referrer
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: alforjas-api
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    # <namespace>-<nombre>@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: alforjas-cabeceras@kubernetescrd,alforjas-comprimir@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - api.example.com
+      secretName: alforjas-api-tls
+  rules:
+    - host: api.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: alforjas-api
+                port:
+                  name: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: alforjas-api-http
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    traefik.ingress.kubernetes.io/router.middlewares: alforjas-redirigir-https@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: api.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: alforjas-api
+                port:
+                  name: http

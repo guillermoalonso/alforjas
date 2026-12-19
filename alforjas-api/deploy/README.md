@@ -1,5 +1,9 @@
 # Desplegar: API en un servidor, frontend en Vercel
 
+> **Producción va ahora en Kubernetes (k3s)**, con despliegue automático desde el CI:
+> [k8s/README.md](k8s/README.md). Esta guía con Docker Compose sigue valiendo para un servidor pequeño
+> sin Kubernetes, y es el punto de partida de la migración.
+
 ```
 navegador ── https://rutas.tudominio.com      (Vercel: alforjas-web)
     └─────── https://api.tudominio.com        (tu servidor: Caddy → API → Postgres)

@@ -1,0 +1,10 @@
+# Lo que necesita privilegios de administrador del clúster. Lo aplica instalar.sh una vez (y otra vez
+# si cambia algo de aquí); el CI no puede tocarlo.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - namespace.yaml
+  - traefik.yaml
+  - letsencrypt.yaml
+  - desplegador.yaml

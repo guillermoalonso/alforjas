@@ -1,0 +1,73 @@
+# Quién puede hablar con quién dentro del clúster (k3s aplica NetworkPolicy de serie).
+# Todo lo que entra al namespace está prohibido salvo lo que se permite abajo.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: denegar-entrada
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+---
+# La API solo recibe de Traefik. Importa: uvicorn se fía de X-Forwarded-For (--forwarded-allow-ips),
+# así que nadie más debe poder llegar a ella y hacerse pasar por otra IP ante el limitador de intentos.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-desde-traefik
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: alforjas-api
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - port: 8000
+---
+# A la BD solo llegan la API (y sus migraciones) y la copia diaria.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: bd-desde-api-y-copias
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: alforjas-db
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: alforjas-api
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: alforjas-copia-bd
+      ports:
+        - port: 5432
+---
+# cert-manager levanta un pod temporal para demostrar a Let's Encrypt que el dominio es nuestro.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: validacion-certificado
+spec:
+  podSelector:
+    matchLabels:
+      acme.cert-manager.io/http01-solver: "true"
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - port: 8089

@@ -1,0 +1,20 @@
+# Ajustes del Traefik que instala k3s (k3s lo despliega con Helm y lee aquí los valores extra).
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    service:
+      spec:
+        # Conserva la IP real de quien se conecta. Con «Cluster» (lo normal), todas las peticiones
+        # llegarían con una IP interna y el limitador de intentos castigaría a todo el mundo a la vez.
+        externalTrafficPolicy: Local
+    additionalArguments:
+      # Por defecto Traefik corta a los 60 s de leer la petición: no da para subir 60 MB con mala cobertura.
+      - "--entryPoints.web.transport.respondingTimeouts.readTimeout=600s"
+      - "--entryPoints.websecure.transport.respondingTimeouts.readTimeout=600s"
+    logs:
+      access:
+        enabled: true

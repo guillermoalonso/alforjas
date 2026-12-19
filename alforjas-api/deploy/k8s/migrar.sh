@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Pasa la API de Docker Compose a k3s: base de datos, fotos, puertos 80/443 y certificado.
+#   sudo ./migrar.sh
+# Antes: instalar.sh y secretos.sh, y esta rama fusionada en main con el CI en verde.
+# Corte de servicio: unos minutos (desde que se para la API de Compose hasta que hay certificado).
+# Compose se para, no se borra: README.md explica cómo volver atrás.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+[[ $EUID -eq 0 ]] || { echo "Ejecútalo con sudo: sudo $0" >&2; exit 1; }
+kubectl() { /usr/local/bin/k3s kubectl --namespace alforjas "$@"; }
+compose() { docker compose -f ../compose.yml "$@"; }
+psql_k8s() { kubectl exec -i alforjas-db-0 -c postgres -- psql -U alforjas -v ON_ERROR_STOP=1 -qAt "$@"; }
+psql_compose() { compose exec -T db psql -U alforjas -d alforjas -v ON_ERROR_STOP=1 -qAt "$@"; }
+recuento="SELECT (SELECT count(*) FROM trip) || ' viajes, ' || (SELECT count(*) FROM photo) || ' fotos'"
+
+dominio=$(sed -n 's/^ *value: \(.*\)$/\1/p' produccion/kustomization.yaml | head -1)
+balanceador_apagado=/etc/rancher/k3s/config.yaml.d/10-sin-balanceador.yaml
+
+# ── Comprobaciones ──────────────────────────────────────────────────────────
+kubectl get secret alforjas-secretos >/dev/null || { echo "Falta el Secret: sudo ./secretos.sh" >&2; exit 1; }
+[[ -n $(compose ps --status running -q db) ]] || { echo "La BD de Compose no está en marcha." >&2; exit 1; }
+antes=$(psql_compose -c "$recuento")
+cat <<AVISO
+Se va a migrar $dominio de Docker Compose a k3s.
+En Compose hay: $antes.
+La API dejará de responder unos minutos. Compose queda parado (no borrado) para poder volver atrás.
+AVISO
+read -rp "¿Seguir? Escribe «migrar»: " respuesta
+[[ $respuesta == migrar ]] || { echo "Cancelado."; exit 1; }
+
+# ── 1. Desplegar en k3s (con la BD vacía, todavía sin tráfico) ─────────────
+echo "1/6 · Desplegando en k3s el último commit de main con imagen…"
+sudo -u alforjas-deploy /usr/local/bin/alforjas-desplegar
+
+# ── 2. Congelar Compose: a partir de aquí no se escribe nada ───────────────
+echo "2/6 · Parando la API de Compose (empieza el corte)…"
+compose stop api
+kubectl scale deployment/alforjas-api --replicas=0
+kubectl wait --for=delete pod -l app.kubernetes.io/name=alforjas-api --timeout=2m
+
+# ── 3. Base de datos ────────────────────────────────────────────────────────
+echo "3/6 · Copiando la base de datos…"
+psql_k8s -d postgres -c 'DROP DATABASE alforjas WITH (FORCE)' -c 'CREATE DATABASE alforjas OWNER alforjas'
+compose exec -T db pg_dump -U alforjas --format=custom alforjas \
+  | kubectl exec -i alforjas-db-0 -c postgres -- pg_restore -U alforjas -d alforjas --no-owner --exit-on-error
+despues=$(psql_k8s -d alforjas -c "$recuento")
+if [[ $antes != "$despues" ]]; then
+  echo "No coincide: Compose tenía «$antes» y k3s tiene «$despues». Vuelve atrás (README.md)." >&2
+  exit 1
+fi
+echo "      $despues"
+
+# ── 4. Fotos ────────────────────────────────────────────────────────────────
+echo "4/6 · Arrancando la API en k3s y copiando las fotos…"
+kubectl scale deployment/alforjas-api --replicas=1
+kubectl rollout status deployment/alforjas-api --timeout=8m
+compose run --rm --no-deps -T --entrypoint tar api -C /data -cf - . \
+  | kubectl exec -i deployment/alforjas-api -c api -- tar -C /data -xf -
+ficheros_antes=$(compose run --rm --no-deps -T --entrypoint find api /data -type f | wc -l)
+ficheros_despues=$(kubectl exec deployment/alforjas-api -c api -- find /data -type f | wc -l)
+echo "      $ficheros_despues ficheros (en Compose: $ficheros_antes)"
+((ficheros_antes == ficheros_despues)) || { echo "Faltan ficheros. Vuelve atrás (README.md)." >&2; exit 1; }
+
+# ── 5. Puertos 80/443: de Caddy a Traefik ───────────────────────────────────
+echo "5/6 · Pasando los puertos 80 y 443 a Traefik…"
+compose stop caddy
+touch /etc/rancher/k3s/config.yaml.d/.migrado  # instalar.sh ya no volverá a apagar el balanceador
+if [[ -e $balanceador_apagado ]]; then
+  rm "$balanceador_apagado"
+  systemctl restart k3s  # los pods siguen en marcha durante el reinicio
+  until kubectl get pods >/dev/null 2>&1; do sleep 3; done
+fi
+# El balanceador rellena la IP del servicio cuando ya escucha en 80/443.
+until [[ -n $(/usr/local/bin/k3s kubectl -n kube-system get service traefik \
+  -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null) ]]; do sleep 3; done
+
+# ── 6. Certificado ──────────────────────────────────────────────────────────
+echo "6/6 · Pidiendo el certificado a Let's Encrypt…"
+# Si ya lo intentó mientras el puerto 80 era de Caddy, habrá fallado y esperaría horas para reintentar:
+# se borra para que el Ingress lo cree de nuevo y lo pida ya.
+kubectl delete certificate alforjas-api-tls --ignore-not-found >/dev/null
+until kubectl get certificate alforjas-api-tls >/dev/null 2>&1; do sleep 2; done
+kubectl wait certificate/alforjas-api-tls --for=condition=Ready --timeout=5m
+
+curl -fsS --retry 10 --retry-all-errors --retry-delay 3 "https://$dominio/api/health/ready" >/dev/null
+cat <<FIN
+
+Hecho: https://$dominio responde desde k3s con certificado válido ($despues).
+Fin del corte. Comprueba la web y entra con tu contraseña de siempre.
+
+Compose está parado, no borrado. Cuando lleves unos días sin problemas, libera el disco (README.md):
+  cd .. && sudo docker compose down && sudo docker image prune -a
+FIN
