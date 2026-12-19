@@ -1,0 +1,63 @@
+# La identidad con la que despliega el CI (a través de desplegar.sh). Solo puede tocar lo que hay en
+# base/ dentro del namespace alforjas: ni leer Secrets, ni hacer exec en pods, ni salir del namespace.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: desplegador
+  namespace: alforjas
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: desplegador-token
+  namespace: alforjas
+  annotations:
+    kubernetes.io/service-account.name: desplegador
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: desplegador
+  namespace: alforjas
+rules:
+  - apiGroups: [""]
+    resources: [configmaps, services, persistentvolumeclaims]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log, events]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets]
+    verbs: [get, list, watch, create, update, patch]
+  # `kubectl rollout undo` busca la versión anterior en los ReplicaSets.
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [cronjobs]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses, networkpolicies]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [traefik.io]
+    resources: [middlewares]
+    verbs: [get, list, watch, create, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: desplegador
+  namespace: alforjas
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: desplegador
+subjects:
+  - kind: ServiceAccount
+    name: desplegador
+    namespace: alforjas

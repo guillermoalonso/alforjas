@@ -16,16 +16,17 @@ aparece es opcional: tus tokens de Claude si usas Claude Code como asistente de 
 | **5. Agente** | Bucle de *tool use* escrito a mano (para entenderlo) y la misma lógica en LangGraph (para comparar), herramientas de solo lectura sobre tus viajes, *streaming* por SSE | Orquestación de agentes · LangGraph |
 | **6. MCP** ✅ | Servidor MCP de solo lectura dentro de la API, con token propio; se usa desde Claude Code. Hecha antes que la 5, que podrá reutilizar sus servicios | Agentes basados en MCP · desarrollo asistido por IA |
 | **7. Observabilidad** ✅ | OpenTelemetry (trazas de petición → BD y modelo de búsqueda), métricas Prometheus, Grafana + Loki + Jaeger en un Compose para tu ordenador | Cultura DevOps |
-| **8. Kubernetes** | k3s (cabe en la Raspberry Pi), manifiestos con Kustomize, sondas, `Job` de migraciones, `Secret`s, despliegue desde CI | Orquestación de contenedores |
+| **8. Kubernetes** ✅ | k3s de un nodo, manifiestos con Kustomize, sondas, migraciones en `initContainer`, `Secret`s, Pod Security `restricted`, `NetworkPolicy`, copia diaria con `CronJob`, despliegue desde CI por SSH con vuelta atrás automática | Orquestación de contenedores |
 
 Transversal en todas las fases: `CLAUDE.md` con las reglas para agentes de código, ADR para cada
 decisión, *conventional commits* y revisión de código (te dejo puntos de revisión en cada fase).
 
 ## Hardware
 
-La API corre en una VPS de 1 CPU y menos de 1 GB de RAM. Por eso no hay LLM: la fase 5 (agente)
-necesitaría uno, propio en una máquina mayor o externo de pago, y eso está por decidir. La fase 6 (MCP)
-se ha hecho sin él: el modelo lo pone el cliente.
+La API corría en una VPS de 1 CPU y menos de 1 GB de RAM; para la fase 8 pasó a 2 vCPU y 4 GB, con
+20 GB de disco (el disco es ahora el límite). Sigue sin haber LLM: la fase 5 (agente) necesitaría uno,
+propio en una máquina mayor o externo de pago, y eso está por decidir. La fase 6 (MCP) se ha hecho sin
+él: el modelo lo pone el cliente.
 
 ---
 
@@ -254,3 +255,70 @@ Cómo arrancarlo: [README](../README.md#observabilidad). Por qué es así: [ADR 
    <http://localhost:9090/alerts>.
 3. **Una métrica tuya.** Cuenta los GPX importados y cuántos se rechazan. ¿Qué etiquetas pondrías y cuáles no?
 4. **Define un objetivo** («el 99 % de las búsquedas en menos de 500 ms») y haz un panel que diga si se cumple.
+
+---
+
+## Fase 8 · Kubernetes
+
+### Qué hay
+
+```
+deploy/k8s/
+  base/            API (Deployment + initContainer de migraciones), Postgres (StatefulSet), Ingress,
+                   CronJob de copias y NetworkPolicy. Sin dominio.
+  produccion/      base/ + rutas-api.loraqua.com y el CORS del frontend
+  cluster/         namespace con Pod Security, Traefik, Let's Encrypt y la ServiceAccount del CI
+  instalar.sh      k3s + cert-manager + usuario de despliegue (root, una vez)
+  secretos.sh      Secret con las claves, sin mostrarlas
+  migrar.sh        Compose → k3s: BD, fotos, puertos y certificado, comprobando que nada se pierde
+  desplegar.sh     aplica un commit con su imagen y hace rollout undo si no arranca
+.github/workflows/api.yml
+  manifests        kustomize + kubeconform + shellcheck en cada PR
+  deploy           tras publicar la imagen de main: SSH → alforjas-desplegar <sha>
+```
+
+Cómo ponerlo en marcha: [deploy/k8s/README.md](../deploy/k8s/README.md). Por qué es así:
+[ADR 0008](adr/0008-kubernetes-con-k3s.md).
+
+Qué ocurre en cada merge a `main` que toca la API:
+
+```
+tests → imagen sha-abc1234 (Trivy) → SSH al servidor → kubectl apply -k (manifiestos de ese commit)
+      → initContainer: alembic upgrade head → startupProbe → readinessProbe (BD) → Traefik le da tráfico
+                                                     └── si no llega en 8 min: rollout undo
+```
+
+### Decisiones que conviene entender (y saber defender en una entrevista)
+
+1. **Tres sondas, tres preguntas.** *Startup*: ¿ha terminado de arrancar? (cargar el modelo tarda).
+   *Liveness*: ¿está colgado? (no mira la BD, o una caída de Postgres reiniciaría la API en bucle).
+   *Readiness*: ¿puede atender? (sí mira la BD; si no, Traefik deja de mandarle tráfico).
+2. **`Recreate` frente a `RollingUpdate`.** Con una réplica, un volumen `ReadWriteOnce` y el limitador
+   en memoria, dos versiones a la vez darían más problemas que unos segundos de corte.
+3. **Etiquetas inmutables.** Se despliega `sha-abc1234`, nunca `main`: qué código corre se sabe mirando
+   el Deployment, y volver atrás es volver a una etiqueta que existe.
+4. **El ConfigMap con hash en el nombre.** Cambiar un ajuste cambia el nombre, eso cambia el pod y
+   Kubernetes lo reinicia. Sin el hash, el ajuste nuevo no se aplicaría hasta el siguiente reinicio.
+5. **Mínimo privilegio en tres capas.** La clave SSH solo ejecuta un script; el script usa una
+   ServiceAccount que solo toca su namespace; el namespace no admite pods como root.
+6. **`requests` y `limits`.** Las peticiones reservan (el planificador cuenta con ellas); el límite de
+   memoria mata al proceso que se pasa. Sin límite de CPU: solo frenaría a la API en los picos.
+7. **Un Secret no es un cofre.** Es base64; lo protegen RBAC y el cifrado en reposo de k3s. Por eso no
+   está en el repositorio y el CI no puede leerlo.
+
+### Para practicar
+
+1. **Rompe un despliegue.** En una rama, cambia el comando de la API por uno que no existe, fusiónala en
+   una prueba (o despliega a mano ese commit) y mira el job del CI: qué ves en el log y en
+   `kubectl rollout history`, y cuánto tardó en volver.
+2. **Sondas.** Para Postgres (`kubectl -n alforjas scale statefulset alforjas-db --replicas=0`). ¿Qué
+   pasa con la readiness y con la liveness de la API? ¿Y si la liveness mirase la BD?
+3. **NetworkPolicy.** Lanza un pod temporal en el namespace e intenta llegar a la BD y a la API
+   (`kubectl run -it --rm prueba --image=busybox …`). ¿Por qué no te deja crearlo como root? Arréglalo y
+   comprueba que la red también te corta.
+4. **Migración como `Job`.** Reescribe el `initContainer` como un `Job` de Kubernetes. ¿Cómo garantizas
+   que termina antes de que arranque la API nueva? ¿Qué haces con el `Job` del despliegue anterior?
+5. **Restaurar.** Lanza una copia manual y restáurala siguiendo el README. Cronométralo: ese es tu
+   tiempo de recuperación real.
+6. **GitOps.** Lee cómo lo haría Flux (el clúster tira del repositorio). ¿Qué ganarías y qué te costaría
+   en esta VPS? Compáralo con el ADR 0008.

@@ -1,0 +1,11 @@
+# El namespace exige el perfil «restricted» de Pod Security: ningún pod de Alforjas puede ir como root,
+# escalar privilegios ni montar el disco del servidor, aunque alguien cuele un manifiesto en el repo.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: alforjas
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted

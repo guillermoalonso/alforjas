@@ -1,0 +1,29 @@
+# Alforjas en Kubernetes: lo común a cualquier clúster. El dominio va en una capa encima
+# (produccion/). Los secretos no están aquí: los crea secretos.sh en el servidor.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: alforjas
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: alforjas
+    includeSelectors: false
+
+resources:
+  - postgres.yaml
+  - api.yaml
+  - ingress.yaml
+  - copias.yaml
+  - red.yaml
+
+# El nombre del ConfigMap lleva un hash de su contenido: si cambia un ajuste, la API se reinicia sola.
+configMapGenerator:
+  - name: alforjas-ajustes
+    envs:
+      - ajustes.env
+
+# La etiqueta real la pone desplegar.sh (sha-abc1234, la que publica el CI para cada commit).
+images:
+  - name: ghcr.io/guillermoalonso/alforjas-api
+    newTag: main

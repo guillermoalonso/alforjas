@@ -101,3 +101,90 @@ jobs:
       image-name: alforjas-api
       # Se publica al hacer push a main o a un tag; en PRs solo se construye y se escanea.
       publish: ${{ github.event_name == 'push' }}
+
+  # Los manifiestos de Kubernetes y los scripts del servidor, sin clúster: que compilen con Kustomize,
+  # que cada recurso cumpla el esquema de la versión de k3s y que los scripts pasen shellcheck.
+  manifests:
+    name: Manifiestos de Kubernetes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: alforjas-api/deploy/k8s
+    env:
+      KUBECONFORM_VERSION: v0.8.0
+      KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalar kubeconform
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSLo kubeconform.tar.gz \
+            "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          echo "${KUBECONFORM_SHA256}  kubeconform.tar.gz" | sha256sum --check --strict
+          tar xzf kubeconform.tar.gz kubeconform
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      # kubectl ya viene en el runner. Los CRD (cert-manager, Traefik) se validan con el catálogo de
+      # datreeio; HelmChartConfig (de k3s) no está en él.
+      - name: Validar
+        run: |
+          for capa in produccion cluster; do
+            kubectl kustomize "$capa" | kubeconform -strict -summary -kubernetes-version 1.37.0 \
+              -schema-location default \
+              -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+              -skip HelmChartConfig
+          done
+
+      - name: Scripts (shellcheck)
+        run: shellcheck ./*.sh ../configure.sh
+
+  # Tras publicar la imagen de main, el servidor despliega este commit (deploy/k8s/desplegar.sh).
+  # El runner no tiene acceso al clúster: entra por SSH con una clave que solo puede ejecutar ese
+  # script (ver docs/adr/0008). Se salta mientras no exista la variable DEPLOY_HOST.
+  deploy:
+    name: Desplegar en producción
+    needs: [docker, manifests]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_HOST != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: {}
+    environment:
+      name: produccion
+      url: ${{ vars.API_URL }}
+    # Uno detrás de otro y sin cancelar: cortar un despliegue a medias es peor que esperar.
+    concurrency:
+      group: deploy-produccion
+      cancel-in-progress: false
+    env:
+      DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+      DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+      API_URL: ${{ vars.API_URL }}
+    steps:
+      - name: Preparar SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          ( umask 077; printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/despliegue )
+          # La huella del servidor viene fijada: si cambia, la conexión falla en vez de preguntar.
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Desplegar
+        run: |
+          ssh -i ~/.ssh/despliegue -p "$DEPLOY_PORT" \
+            -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+            "alforjas-deploy@${DEPLOY_HOST}" "$GITHUB_SHA"
+
+      - name: Comprobar desde fuera
+        if: env.API_URL != ''
+        run: curl -fsS --retry 6 --retry-all-errors --retry-delay 5 "${API_URL}/api/health/ready"
+
+      - name: Borrar la clave
+        if: always()
+        run: rm -f ~/.ssh/despliegue

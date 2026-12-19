@@ -1,0 +1,16 @@
+# Configuración de k3s. instalar.sh la copia a /etc/rancher/k3s/config.yaml antes de instalar.
+# Pensada para un único servidor con poco disco (20 GB) que comparte máquina con Docker durante la migración.
+
+# Solo root lee el kubeconfig de administrador.
+write-kubeconfig-mode: "0600"
+
+# Los Secrets se guardan cifrados en la base de datos de k3s, no en claro.
+secrets-encryption: true
+
+kubelet-arg:
+  # Borra imágenes sin usar antes de que el disco se llene (por defecto empieza al 85 %).
+  - "image-gc-high-threshold=75"
+  - "image-gc-low-threshold=60"
+  # Umbrales para desalojar pods. Los de serie (15 % libre) dejarían el nodo bloqueado en un disco
+  # de 20 GB con Docker todavía instalado. Por debajo de esto, mejor parar que corromper la BD.
+  - "eviction-hard=memory.available<100Mi,nodefs.available<8%,imagefs.available<8%"

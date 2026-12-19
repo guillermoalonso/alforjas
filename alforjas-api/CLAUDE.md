@@ -55,6 +55,11 @@ core/      Configuración (Settings), seguridad, logs, telemetría, errores.
 - En los workflows, las Actions de terceros se fijan por SHA de commit con la versión en un comentario
   (`uses: owner/action@<sha> # v1.2.3`), nunca por etiqueta. Dependabot las actualiza.
 - Los workflows piden permisos mínimos (`permissions: contents: read`) y solo elevan el job que lo necesite.
+- Producción es k3s (`deploy/k8s/`, `docs/adr/0008`); cada merge en `main` se despliega. Por eso las
+  migraciones deben funcionar con el código anterior (añadir antes que quitar): si falla, se vuelve atrás.
+- Los pods cumplen Pod Security `restricted` (sin root, disco de solo lectura salvo `/tmp` y `/data`).
+  Un ajuste nuevo de `Settings` va en `deploy/k8s/base/ajustes.env`; un secreto, en `secretos.sh` y en el
+  `env` del Deployment.
 
 ## Al terminar un cambio
 

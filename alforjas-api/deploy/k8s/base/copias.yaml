@@ -1,0 +1,88 @@
+# Copia diaria de la base de datos en un volumen propio, con 14 días de historia.
+# Sigue estando en el mismo servidor: README.md explica cómo llevarlas fuera (y las fotos).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: alforjas-copias
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: alforjas-copia-bd
+spec:
+  schedule: "17 3 * * *"
+  timeZone: Europe/Madrid
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: alforjas-copia-bd
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            fsGroup: 999
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: pg-dump
+              # La misma imagen que la BD: pg_dump de la misma versión y ya descargada.
+              image: pgvector/pgvector:pg17
+              env:
+                - name: PGHOST
+                  value: alforjas-db
+                - name: PGUSER
+                  value: alforjas
+                - name: PGDATABASE
+                  value: alforjas
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: alforjas-secretos
+                      key: POSTGRES_PASSWORD
+              command:
+                - bash
+                - -euo
+                - pipefail
+                - -c
+                - |
+                  fichero=/copias/alforjas-$(date +%F-%H%M).dump
+                  # Se escribe con otro nombre y se renombra al final: nunca queda una copia a medias.
+                  pg_dump --format=custom --file="$fichero.parcial"
+                  mv "$fichero.parcial" "$fichero"
+                  find /copias -name 'alforjas-*.dump' -mtime +14 -delete
+                  find /copias -name '*.parcial' -delete
+                  ls -lh /copias
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: copias
+                  mountPath: /copias
+          volumes:
+            - name: copias
+              persistentVolumeClaim:
+                claimName: alforjas-copias
