@@ -51,7 +51,8 @@ if [[ $(/usr/local/bin/k3s --version 2>/dev/null | awk 'NR==1{print $3}') != "$K
 fi
 
 echo "Esperando a que el nodo esté listo…"
-until kubectl get nodes >/dev/null 2>&1; do sleep 3; done
+# «get nodes» responde bien con la lista vacía: hay que esperar a que k3s registre el nodo.
+until [[ -n $(kubectl get nodes -o name 2>/dev/null) ]]; do sleep 3; done
 kubectl wait --for=condition=Ready node --all --timeout=5m
 # La definición de Middleware la crea el Traefik de k3s al instalarse.
 until kubectl get crd middlewares.traefik.io >/dev/null 2>&1; do sleep 5; done
