@@ -18,11 +18,15 @@ readonly CLAVE_CI=/root/alforjas-clave-ci
 kubectl() { /usr/local/bin/k3s kubectl "$@"; }
 
 # ── 1. Disco ────────────────────────────────────────────────────────────────
-# k3s y sus imágenes ocupan ~2 GB, y Docker sigue ahí hasta terminar la migración.
+# k3s, cert-manager y las imágenes ocupan ~2 GB, y Docker sigue ahí hasta terminar la migración.
+# Las fotos no cuentan: migrar.sh las mueve de un volumen a otro, no las copia.
+# Si k3s ya está instalado (se está repitiendo el script), lo suyo ya está en el disco.
+minimo_gb=3
+[[ -x /usr/local/bin/k3s ]] && minimo_gb=2
 libres_gb=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
-if ((libres_gb < 5)); then
+if ((libres_gb < minimo_gb)); then
   cat >&2 <<AVISO
-Solo quedan ${libres_gb} GB libres y hacen falta al menos 5.
+Solo quedan ${libres_gb} GB libres y hacen falta al menos ${minimo_gb}.
 Libera espacio de Docker (no toca los contenedores en marcha ni sus volúmenes):
   sudo docker system df
   sudo docker image prune -a
@@ -51,7 +55,8 @@ if [[ $(/usr/local/bin/k3s --version 2>/dev/null | awk 'NR==1{print $3}') != "$K
 fi
 
 echo "Esperando a que el nodo esté listo…"
-until kubectl get nodes >/dev/null 2>&1; do sleep 3; done
+# «get nodes» responde bien con la lista vacía: hay que esperar a que k3s registre el nodo.
+until [[ -n $(kubectl get nodes -o name 2>/dev/null) ]]; do sleep 3; done
 kubectl wait --for=condition=Ready node --all --timeout=5m
 # La definición de Middleware la crea el Traefik de k3s al instalarse.
 until kubectl get crd middlewares.traefik.io >/dev/null 2>&1; do sleep 5; done

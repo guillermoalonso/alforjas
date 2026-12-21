@@ -22,6 +22,7 @@ GitHub Actions ─ SSH (solo puede ejecutar alforjas-desplegar) ─ kubectl con 
 | `instalar.sh` | instala k3s y cert-manager, crea el usuario de despliegue | tú, una vez |
 | `secretos.sh` | crea el Secret con las claves, sin mostrarlas | tú, una vez |
 | `migrar.sh` | pasa BD, fotos y puertos de Compose a k3s | tú, una vez |
+| `volver.sh` | deshace `migrar.sh` y vuelve a Compose | tú, si algo va mal |
 | `desplegar.sh` | despliega un commit y vuelve atrás si falla | el CI (o tú) |
 
 Todos los comandos de abajo se ejecutan en el servidor, dentro de `alforjas-api/deploy/k8s` de tu
@@ -33,10 +34,12 @@ clon del repositorio. `kubectl` es `sudo k3s kubectl`.
 2. **Cortafuegos.** Desde Internet solo deben llegar 80, 443 y tu puerto de SSH. k3s abre también
    6443 (API de Kubernetes) y 10250 (kubelet): piden credenciales, pero no hay motivo para exponerlos.
    Si usas el cortafuegos de Hetzner, basta con no abrirlos.
-3. **Disco.** `instalar.sh` exige 5 GB libres. Docker ocupa unos 7 GB con imágenes viejas:
+3. **Disco.** `instalar.sh` exige 3 GB libres (2 si k3s ya está instalado) y `migrar.sh`, 2. Las fotos
+   no cuentan: se mueven del volumen de Docker al de k3s, que están en el mismo disco, sin copiarlas.
+   Si falta sitio, quita las imágenes de Docker que no use ningún contenedor:
    ```bash
    sudo docker system df
-   sudo docker image prune -a      # quita las imágenes que no usa ningún contenedor
+   sudo docker image prune -a
    sudo docker builder prune -a
    df -h /
    ```
@@ -51,28 +54,32 @@ sudo ./migrar.sh          # pide confirmación; corte de unos minutos
 ```
 
 `migrar.sh` despliega en k3s, para la API de Compose, copia la base de datos y comprueba que hay los
-mismos viajes y fotos, copia las fotos y cuenta los ficheros, pasa los puertos de Caddy a Traefik y
-espera al certificado. Si algo no cuadra, se detiene sin tocar los puertos.
+mismos viajes y fotos, mueve las fotos al volumen de k3s y cuenta los ficheros, pasa los puertos de
+Caddy a Traefik y espera al certificado. Si algo no cuadra, se detiene sin tocar los puertos y te dice
+que ejecutes `volver.sh`.
 
 Después, entra en <https://rutas.loraqua.com> y comprueba que ves tus viajes y fotos.
 
 ### Volver a Compose
 
-Mientras no hayas borrado Compose, y sabiendo que lo que hayas cambiado en k3s se pierde:
+Mientras no hayas quitado Docker, y sabiendo que lo que hayas cambiado en k3s se pierde (la base de
+datos de Compose es la de antes del corte):
 
 ```bash
-sudo systemctl stop k3s && sudo /usr/local/bin/k3s-killall.sh
-cd .. && sudo docker compose start api caddy
+sudo ./volver.sh    # devuelve las fotos a Docker, para k3s y arranca Compose
 ```
 
-Para volver a k3s: `sudo systemctl start k3s` (con `docker compose stop caddy` antes).
+Para intentarlo de nuevo: `sudo systemctl start k3s && sudo ./migrar.sh`.
 
-### Liberar el disco (pasados unos días)
+### Quitar Docker (pasados unos días)
+
+Las fotos ya solo están en k3s, así que **antes asegúrate de tener copia** de ellas. Después de esto,
+`volver.sh` deja de servir. k3s no usa Docker: trae su propio containerd.
 
 ```bash
-cd .. && sudo docker compose down          # sin -v: los volúmenes quedan como copia
-sudo docker image prune -a
-# Cuando ya no los quieras:  sudo docker volume rm alforjas_pgdata alforjas_data
+cd .. && sudo docker compose down -v      # contenedores y volúmenes (BD vieja; las fotos ya no están ahí)
+sudo apt purge docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo rm -rf /var/lib/docker /var/lib/containerd
 ```
 
 ## Despliegue desde CI (una vez)

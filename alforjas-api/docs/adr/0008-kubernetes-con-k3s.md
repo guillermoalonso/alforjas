@@ -47,7 +47,9 @@ Secrets, RBAC) y que cada merge en `main` llegue solo a producción, sin pagar n
 
 - **Disco.** k3s, cert-manager y las imágenes suman ~2 GB, que se duplican con Docker durante la
   migración. `k3s-config.yaml` baja los umbrales de desalojo a 8 % y adelanta la limpieza de imágenes;
-  `instalar.sh` exige 5 GB libres.
+  `instalar.sh` exige 3 GB libres. Las fotos (3,6 GB en un disco de 19) no cabían dos veces, así que
+  `migrar.sh` las mueve del volumen de Docker al de k3s en vez de copiarlas: es un cambio de nombre en
+  el mismo disco. A cambio, volver a Compose ya no es solo arrancarlo: `volver.sh` las devuelve.
 - **El primer certificado tarda un minuto** tras pasar los puertos de Caddy a Traefik. Mientras Caddy
   siga en marcha, k3s se instala sin balanceador para no competir por 80/443 en iptables.
 - **Las migraciones deben ser compatibles hacia atrás** (añadir antes de quitar): si una versión falla y
