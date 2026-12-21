@@ -7,7 +7,6 @@ módulo en ese caso y no antes: el SDK ocupa unos 27 MB.
 Los docstrings y descripciones de aquí los lee el modelo para decidir qué herramienta usar y cómo.
 """
 
-import hmac
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import date
@@ -20,11 +19,10 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.datastructures import Headers
-from starlette.responses import JSONResponse
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import ASGIApp
 
 from alforjas import __version__
+from alforjas.api.bearer import RequireToken
 from alforjas.core.errors import DomainError
 from alforjas.db.session import get_session
 from alforjas.embeddings import Embedder
@@ -114,22 +112,4 @@ def http_endpoint(mcp: MCPServer, token: str) -> ASGIApp:
         # La comprobación de Host protege servidores locales sin contraseña; aquí manda el token.
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
-    return _RequireToken(mcp.session_manager.handle_request, token)
-
-
-class _RequireToken:
-    def __init__(self, app: ASGIApp, token: str) -> None:
-        self._app = app
-        self._expected = f"Bearer {token}".encode()
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        given = Headers(scope=scope).get("authorization", "").encode()
-        if hmac.compare_digest(given, self._expected):
-            await self._app(scope, receive, send)
-            return
-        response = JSONResponse(
-            {"detail": "Falta el token de MCP o no es correcto. Revisa la cabecera Authorization."},
-            status_code=401,
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-        await response(scope, receive, send)
+    return RequireToken(mcp.session_manager.handle_request, token)

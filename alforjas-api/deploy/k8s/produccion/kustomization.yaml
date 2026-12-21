@@ -1,0 +1,28 @@
+# Producción: rutas-api.loraqua.com (API) para el frontend de rutas.loraqua.com (Vercel).
+# Para otro dominio, copia esta carpeta y cambia los dos nombres.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../base
+
+configMapGenerator:
+  - name: alforjas-ajustes
+    behavior: merge
+    literals:
+      - CORS_ORIGINS=https://rutas.loraqua.com
+
+patches:
+  - target:
+      kind: Ingress
+    patch: |
+      - op: replace
+        path: /spec/rules/0/host
+        value: rutas-api.loraqua.com
+  - target:
+      kind: Ingress
+      name: alforjas-api
+    patch: |
+      - op: replace
+        path: /spec/tls/0/hosts/0
+        value: rutas-api.loraqua.com

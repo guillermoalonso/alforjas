@@ -41,11 +41,15 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     log_json: bool = True
     debug: bool = False
+    # Publica `/metrics` para Prometheus, con este token (`alforjas secret-key` genera uno).
+    metrics_token: SecretStr | None = Field(None, min_length=32)
+    # Destino OTLP/HTTP de las trazas, p. ej. http://jaeger:4318/v1/traces. Sin él, no hay trazas.
+    otlp_traces_endpoint: str | None = None
 
-    @field_validator("mcp_token", mode="before")
+    @field_validator("mcp_token", "metrics_token", "otlp_traces_endpoint", mode="before")
     @classmethod
     def _empty_is_off(cls, v: object) -> object:
-        return v or None  # `MCP_TOKEN=` en el .env significa apagado
+        return v or None  # `MCP_TOKEN=` (y los demás) en el .env significa apagado
 
     @field_validator("cors_origins", mode="before")
     @classmethod

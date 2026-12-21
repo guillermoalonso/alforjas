@@ -1,0 +1,116 @@
+# Postgres 17 + pgvector, el mismo que en CI y en Compose. Una réplica: es una base de datos de una
+# sola persona, y la copia diaria (copias.yaml) es la red de seguridad, no un segundo nodo.
+apiVersion: v1
+kind: Service
+metadata:
+  name: alforjas-db
+spec:
+  selector:
+    app.kubernetes.io/name: alforjas-db
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: alforjas-db
+spec:
+  serviceName: alforjas-db
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alforjas-db
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: alforjas-db
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Al pararse, Postgres termina las transacciones y escribe a disco: que le dé tiempo.
+      terminationGracePeriodSeconds: 60
+      # 999 es el usuario postgres de la imagen: así no hace falta arrancar como root.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: pgvector/pgvector:pg17
+          env:
+            - name: POSTGRES_USER
+              value: alforjas
+            - name: POSTGRES_DB
+              value: alforjas
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: alforjas-secretos
+                  key: POSTGRES_PASSWORD
+            # Una subcarpeta: la raíz del volumen puede traer ficheros que initdb no acepta.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - name: postgres
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "alforjas", "-d", "alforjas"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "alforjas", "-d", "alforjas"]
+            # Tras un corte, la recuperación puede tardar: no reiniciarlo mientras tanto.
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+          lifecycle:
+            # «fast»: corta las conexiones abiertas (las de la API) en vez de esperar a que se cierren.
+            preStop:
+              exec:
+                command: ["pg_ctl", "stop", "-m", "fast", "-D", "/var/lib/postgresql/data/pgdata"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: datos
+              mountPath: /var/lib/postgresql/data
+            - name: socket
+              mountPath: /var/run/postgresql
+            - name: tmp
+              mountPath: /tmp
+            - name: shm
+              mountPath: /dev/shm
+      volumes:
+        - name: socket
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        # Los 64 MB por defecto se quedan cortos para consultas en paralelo.
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 128Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: datos
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi

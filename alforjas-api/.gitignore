@@ -8,3 +8,6 @@ __pycache__/
 .env
 data/
 models/
+
+# Destinos de Prometheus con su token
+observability/scrape.d/*.yml

@@ -1,0 +1,15 @@
+# Certificados gratuitos de Let's Encrypt, validados por HTTP a través de Traefik.
+# Sin correo: Let's Encrypt ya no avisa de caducidades por email y cert-manager renueva solo.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-cuenta
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: traefik

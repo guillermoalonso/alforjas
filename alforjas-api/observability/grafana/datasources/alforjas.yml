@@ -1,0 +1,19 @@
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    url: http://prometheus:9090
+    isDefault: true
+  - name: Loki
+    uid: loki
+    type: loki
+    url: http://loki:3100
+    jsonData:
+      derivedFields: # del log a su traza, con un clic
+        - name: trace_id
+          matcherType: label
+          matcherRegex: trace_id
+          # Enlace a la web de Jaeger, no fuente de datos: Jaeger 2.23 ya no sirve la API antigua.
+          url: "http://localhost:16686/trace/$${__value.raw}"
+          urlDisplayLabel: Ver la traza

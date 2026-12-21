@@ -5,11 +5,14 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from prometheus_client import make_asgi_app
 from starlette.routing import Route
 
 from alforjas import __version__
+from alforjas.api.bearer import RequireToken
 from alforjas.api.deps import get_embedder
 from alforjas.api.routes import auth, health, photos, pois, search, trips
+from alforjas.core import telemetry
 from alforjas.core.config import get_settings
 from alforjas.core.errors import DomainError
 from alforjas.core.logging import RequestLogMiddleware, configure_logging, log
@@ -28,6 +31,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(settings.log_level, settings.log_json)
+    if settings.otlp_traces_endpoint:
+        telemetry.setup_tracing(settings.otlp_traces_endpoint)
 
     app = FastAPI(
         title="Alforjas API",
@@ -36,6 +41,15 @@ def create_app() -> FastAPI:
         # La documentación interactiva solo en desarrollo: en producción no hay por qué enseñar la API.
         docs_url="/api/docs" if settings.debug else None,
         redoc_url=None,
+        # FastAPI trae su propia telemetría y guarda la dirección entera, con lo que se busca (`?q=…`), y
+        # los mensajes de error. La nuestra (core/telemetry.py) no: solo esa.
+        telemetry={
+            "tracing": False,
+            "metrics": False,
+            "logs": False,
+            "operation_spans": False,
+            "auto_configure": False,
+        },
         openapi_url="/api/openapi.json" if settings.debug else None,
     )
 
@@ -66,6 +80,10 @@ def create_app() -> FastAPI:
 
     for r in (health.router, auth.router, trips.router, photos.router, pois.router, search.router):
         app.include_router(r)
+
+    if settings.metrics_token:
+        metrics = RequireToken(make_asgi_app(), settings.metrics_token.get_secret_value())
+        app.router.routes.append(Route("/metrics", metrics, methods=["GET"]))
 
     if settings.mcp_token:
         # Importado aquí: quien no lo usa no paga su memoria.
