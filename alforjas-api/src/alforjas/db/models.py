@@ -178,3 +178,32 @@ class SearchChunk(Base):
         TSVECTOR,
         Computed("to_tsvector('spanish', heading || ' ' || keywords || ' ' || content)", persisted=True),
     )
+
+
+class Plan(Base):
+    """Una ruta por hacer, partida en etapas (ver domain/plan.py)."""
+
+    __tablename__ = "plan"
+    __table_args__ = (
+        CheckConstraint("adults BETWEEN 1 AND 30", name="adults_range"),
+        CheckConstraint("rooms BETWEEN 1 AND 30", name="rooms_range"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    source_filename: Mapped[str] = mapped_column(String(300), default="")
+    # [[lat, lon, altitud | null], ...] simplificada (domain/plan.simplify_route), en orden de marcha.
+    points: Mapped[JsonList] = mapped_column(JSONB)
+    distance_km: Mapped[float] = mapped_column(Float, default=0)
+    elevation_gain_m: Mapped[float] = mapped_column(Float, default=0)
+    cuts: Mapped[list[float]] = mapped_column(JSONB, default=list)  # km donde empieza cada etapa desde la 2.ª
+    start_date: Mapped[date | None] = mapped_column(Date)
+    adults: Mapped[int] = mapped_column(SmallInteger, default=2)
+    rooms: Mapped[int] = mapped_column(SmallInteger, default=1)
+    # [{id, kind, name, lat, lon, km, distance_m, source}]: los de OSM y los puestos a mano.
+    waypoints: Mapped[JsonList] = mapped_column(JSONB, default=list)
+    # La última búsqueda en OSM, para volver a enseñarla igual.
+    waypoint_kinds: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    max_distance_m: Mapped[int] = mapped_column(Integer, default=500)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

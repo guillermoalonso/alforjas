@@ -11,7 +11,7 @@ from starlette.routing import Route
 from alforjas import __version__
 from alforjas.api.bearer import RequireToken
 from alforjas.api.deps import get_embedder
-from alforjas.api.routes import auth, health, photos, pois, search, trips
+from alforjas.api.routes import auth, health, photos, plans, pois, search, trips
 from alforjas.core import telemetry
 from alforjas.core.config import get_settings
 from alforjas.core.errors import DomainError
@@ -78,7 +78,15 @@ def create_app() -> FastAPI:
             status_code=422,
         )
 
-    for r in (health.router, auth.router, trips.router, photos.router, pois.router, search.router):
+    for r in (
+        health.router,
+        auth.router,
+        trips.router,
+        photos.router,
+        pois.router,
+        search.router,
+        plans.router,
+    ):
         app.include_router(r)
 
     if settings.metrics_token:

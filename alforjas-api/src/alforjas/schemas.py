@@ -262,3 +262,107 @@ class PoiUpdate(BaseModel):
     cost: float | None = Field(None, ge=0, le=1_000_000)
     url: HttpUrl | Literal[""] | None = None
     rating: int | None = Field(None, ge=1, le=5)
+
+
+# ── Planificador ─────────────────────────────────────────────────────────
+# Mismos nombres que domain/osm.KINDS. «otro» solo para los waypoints puestos a mano.
+PlanKind = Literal[
+    "agua",
+    "camping",
+    "supermercado",
+    "restaurante",
+    "albergue",
+    "tren",
+    "bus",
+    "carga",
+    "refugio",
+    "taller",
+    "bano",
+    "otro",
+]
+SearchKind = Literal[
+    "agua",
+    "camping",
+    "supermercado",
+    "restaurante",
+    "albergue",
+    "tren",
+    "bus",
+    "carga",
+    "refugio",
+    "taller",
+    "bano",
+]
+
+
+class PlanWaypoint(BaseModel):
+    id: str  # «osm:node/123» o «m:<aleatorio>»
+    kind: PlanKind
+    name: str
+    lat: float
+    lon: float
+    km: float  # dónde queda en la ruta
+    distance_m: int  # a qué distancia de la ruta
+    source: Literal["osm", "manual"]
+
+
+class PlanStage(BaseModel):
+    n: int
+    start_km: float
+    end_km: float
+    distance_km: float
+    gain_m: int
+    loss_m: int
+    date: date | None  # con fecha de inicio: el día de esta etapa
+    start: list[float]  # [lat, lon]
+    end: list[float]
+
+
+class PlanListItem(BaseModel):
+    id: int
+    name: str
+    distance_km: float
+    elevation_gain_m: float
+    stage_count: int
+    start_date: date | None
+    updated_at: datetime
+
+
+class PlanDetail(PlanListItem):
+    source_filename: str
+    line: list[list[float]]  # [[lat, lon, km], ...] en orden de marcha
+    profile: list[list[float]]  # [[km, altitud], ...]; vacío si la ruta no trae altitud
+    cuts: list[float]
+    stages: list[PlanStage]
+    adults: int
+    rooms: int
+    waypoints: list[PlanWaypoint]  # ordenados por km
+    waypoint_kinds: list[SearchKind]
+    max_distance_m: int
+
+
+class PlanUpdate(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=200)
+    cuts: list[Annotated[float, Field(ge=0)]] | None = Field(None, max_length=200)
+    start_date: date | None = None  # null borra la fecha (solo si se envía)
+    adults: int | None = Field(None, ge=1, le=30)
+    rooms: int | None = Field(None, ge=1, le=30)
+
+
+class AutoStagesIn(BaseModel):
+    """Uno de los dos: km por día o número de días."""
+
+    km_per_day: float | None = Field(None, ge=5, le=500)
+    days: int | None = Field(None, ge=1, le=60)
+
+
+class WaypointSearchIn(BaseModel):
+    kinds: list[SearchKind] = Field(min_length=1, max_length=11)
+    max_distance_m: int = Field(500, ge=50, le=5000)
+
+
+class WaypointIn(BaseModel):
+    kind: PlanKind = "otro"
+    name: str = Field(min_length=1, max_length=200)
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)

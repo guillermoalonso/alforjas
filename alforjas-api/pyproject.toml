@@ -10,6 +10,7 @@ dependencies = [
     "defusedxml>=0.7.1",
     "fastapi[standard]>=0.168.0",
     "gpxpy>=1.6.2",
+    "httpx>=0.29.0",
     "itsdangerous>=2.2.0",
     "mcp>=2.3.0",
     "numpy>=2.5.5",
@@ -39,7 +40,6 @@ module-name = "alforjas"
 
 [dependency-groups]
 dev = [
-    "httpx>=0.29.0",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
