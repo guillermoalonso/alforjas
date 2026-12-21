@@ -120,6 +120,45 @@ por palabras en fichas, diarios y paradas. Devuelve, de más a menos relevante:
    "score": 0.0325 }]                                     // solo para ordenar: no lo muestres
 ```
 
+## Planificador de etapas
+
+Rutas por hacer: se suben, se parten en etapas, se les añaden waypoints y se descargan en GPX. Todo
+pide sesión. Las respuestas que cambian algo devuelven el plan entero (`PlanDetail`), ya recalculado.
+
+| Método | Ruta | |
+|---|---|---|
+| GET | `/api/plans` | Lista: `[{ id, name, distance_km, elevation_gain_m, stage_count, start_date, updated_at }]` |
+| POST | `/api/plans` | `multipart`: `file` (un `.gpx` o `.kml`, hasta 50 MB) y `name` (opcional) |
+| GET · DELETE | `/api/plans/{id}` | |
+| PATCH | `/api/plans/{id}` | `{ name, cuts, start_date, adults, rooms }`, todos opcionales; `start_date: null` borra la fecha |
+| POST | `/api/plans/{id}/reverse` | Invierte el sentido. Los cortes y waypoints se quedan en el mismo sitio del mapa |
+| POST | `/api/plans/{id}/auto-stages` | `{ km_per_day }` o `{ days }`: etapas iguales, que se acercan a campings, albergues y refugios |
+| POST | `/api/plans/{id}/waypoints/search` | `{ kinds: [...], max_distance_m }` (50 a 5000). Sustituye los de OSM; los manuales se quedan |
+| POST | `/api/plans/{id}/waypoints` | `{ kind, name, lat, lon }`: un waypoint a mano |
+| DELETE | `/api/plans/{id}/waypoints/{wid}` | Uno (`wid` lleva `:` y `/`: codifícalo). Sin `wid`, todos |
+| GET | `/api/plans/{id}/gpx` | Todas las etapas en un fichero, un `<trk>` por etapa. `?stage=N`: solo esa etapa y sus waypoints |
+
+```jsonc
+// PlanDetail
+{ "id": 1, "name": "Vía Verde del Aceite", "source_filename": "ruta.kml",
+  "distance_km": 128.4, "elevation_gain_m": 1240, "stage_count": 3,
+  "start_date": "2027-05-01",          // null sin fecha
+  "updated_at": "2026-12-21T10:00:00Z",
+  "line": [[37.77, -3.79, 0.0], ...],  // [lat, lon, km] en orden de marcha
+  "profile": [[0.0, 450.0], ...],      // [km, altitud]; vacío si la ruta no trae altitud
+  "cuts": [42.1, 85.7],                // km donde empieza cada etapa desde la 2.ª
+  "stages": [{ "n": 1, "start_km": 0, "end_km": 42.1, "distance_km": 42.1, "gain_m": 480, "loss_m": 410,
+               "date": "2027-05-01", "start": [lat, lon], "end": [lat, lon] }],
+  "adults": 2, "rooms": 1,
+  "waypoints": [{ "id": "osm:node/123", "kind": "agua", "name": "Agua potable", "lat": 0, "lon": 0,
+                  "km": 10.2, "distance_m": 35, "source": "osm" }],   // "manual" con id "m:…"
+  "waypoint_kinds": ["agua", "camping"], "max_distance_m": 500 }      // la última búsqueda
+```
+
+`kind` de los waypoints: `agua | camping | supermercado | restaurante | albergue | tren | bus | carga |
+refugio | taller | bano | otro` (`otro` solo a mano). Si OpenStreetMap no responde, la búsqueda da 503
+con un `detail` que lo explica.
+
 ## Errores
 
 Siempre `{"detail": "texto para la persona"}` en español y diciendo qué hacer

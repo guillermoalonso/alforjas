@@ -132,7 +132,7 @@ docker pull ghcr.io/guillermoalonso/alforjas-api:1.0.0    # una versión (tag v1
 
 ```
 src/alforjas/
-  api/routes/   auth, trips, photos, pois, health
+  api/routes/   auth, trips, photos, pois, plans, health
   services/     casos de uso
   domain/       GPX, perfil y EXIF (funciones puras)
   db/           modelos SQLAlchemy y sesión
