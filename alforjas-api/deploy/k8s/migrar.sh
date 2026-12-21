@@ -47,6 +47,9 @@ sudo -u alforjas-deploy /usr/local/bin/alforjas-desplegar
 echo "2/6 · Parando la API de Compose (empieza el corte)…"
 compose stop api
 kubectl scale deployment/alforjas-api --replicas=0
+# Los pods desalojados (p. ej. por disco lleno) quedan como Failed y no se borran solos.
+kubectl delete pod -l app.kubernetes.io/name=alforjas-api --field-selector=status.phase=Failed \
+  --ignore-not-found >/dev/null
 kubectl wait --for=delete pod -l app.kubernetes.io/name=alforjas-api --timeout=2m
 
 # ── 3. Base de datos ────────────────────────────────────────────────────────

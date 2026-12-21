@@ -25,6 +25,9 @@ until kubectl get pods >/dev/null 2>&1; do sleep 3; done
 
 echo "2/3 · Devolviendo las fotos a Docker…"
 kubectl scale deployment/alforjas-api --replicas=0 2>/dev/null || true
+# Los pods desalojados (p. ej. por disco lleno) quedan como Failed y no se borran solos.
+kubectl delete pod -l app.kubernetes.io/name=alforjas-api --field-selector=status.phase=Failed \
+  --ignore-not-found >/dev/null
 kubectl wait --for=delete pod -l app.kubernetes.io/name=alforjas-api --timeout=2m 2>/dev/null || true
 fotos_compose=$(docker volume inspect -f '{{.Mountpoint}}' alforjas_data)
 pv=$(kubectl get pvc alforjas-fotos -o jsonpath='{.spec.volumeName}' 2>/dev/null || true)
