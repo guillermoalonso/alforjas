@@ -26,6 +26,9 @@ export function TopBar({ children }: { children?: React.ReactNode }) {
       </Link>
       {DEMO && <span className="demo-flag">Demo</span>}
       <div className="topbar-fill">{children}</div>
+      <Link href="/planificar" className="btn-quiet topbar-search">
+        <Icon name="flag" size={16} /> Planificar
+      </Link>
       <Link href="/buscar" className="btn-quiet topbar-search">
         <Icon name="search" size={16} /> Buscar
       </Link>

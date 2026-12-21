@@ -58,7 +58,7 @@ async def _clean_db(request: pytest.FixtureRequest) -> None:
         return
     async with get_engine().begin() as conn:
         await conn.execute(
-            text("TRUNCATE trip, stage, stage_track, photo, poi, search_chunk RESTART IDENTITY CASCADE")
+            text("TRUNCATE trip, stage, stage_track, photo, poi, search_chunk, plan RESTART IDENTITY CASCADE")
         )
     get_limiter().reset("127.0.0.1")
 

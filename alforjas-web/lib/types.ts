@@ -130,3 +130,59 @@ export interface ImportSummary {
   rule: string;
   stages: { name: string; filename: string; distance_km: number; elevation_gain_m: number; points: number }[];
 }
+
+// ── Planificador de etapas ─────────────────────────────────────────────
+export type PlanKind =
+  | "agua" | "camping" | "supermercado" | "restaurante" | "albergue" | "tren"
+  | "bus" | "carga" | "refugio" | "taller" | "bano" | "otro";
+export type SearchKind = Exclude<PlanKind, "otro">;
+
+export interface PlanWaypoint {
+  id: string;
+  kind: PlanKind;
+  name: string;
+  lat: number;
+  lon: number;
+  /** Dónde queda en la ruta y a qué distancia de ella. */
+  km: number;
+  distance_m: number;
+  source: "osm" | "manual";
+}
+
+export interface PlanStage {
+  n: number;
+  start_km: number;
+  end_km: number;
+  distance_km: number;
+  gain_m: number;
+  loss_m: number;
+  /** Con fecha de inicio, el día de la etapa (AAAA-MM-DD). */
+  date: string | null;
+  start: [number, number];
+  end: [number, number];
+}
+
+export interface PlanListItem {
+  id: number;
+  name: string;
+  distance_km: number;
+  elevation_gain_m: number;
+  stage_count: number;
+  start_date: string | null;
+  updated_at: string;
+}
+
+export interface PlanDetail extends PlanListItem {
+  source_filename: string;
+  /** [[lat, lon, km], ...] en orden de marcha */
+  line: [number, number, number][];
+  /** [[km, altitud], ...]; vacío si la ruta no trae altitud */
+  profile: [number, number][];
+  cuts: number[];
+  stages: PlanStage[];
+  adults: number;
+  rooms: number;
+  waypoints: PlanWaypoint[];
+  waypoint_kinds: SearchKind[];
+  max_distance_m: number;
+}

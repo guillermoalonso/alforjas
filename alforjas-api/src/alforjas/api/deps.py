@@ -11,6 +11,7 @@ from alforjas.core.errors import BadInput
 from alforjas.core.security import COOKIE_NAME, LoginRateLimiter, SessionSigner
 from alforjas.db.session import get_session
 from alforjas.embeddings import Embedder, OnnxEmbedder
+from alforjas.services.osm import Overpass, OverpassClient
 from alforjas.storage import LocalStorage, Storage
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
@@ -39,6 +40,13 @@ def get_embedder(settings: SettingsDep) -> Embedder:
 
 
 EmbedderDep = Annotated[Embedder, Depends(get_embedder)]
+
+
+def get_overpass(settings: SettingsDep) -> Overpass:
+    return OverpassClient(settings.overpass_urls)
+
+
+OverpassDep = Annotated[Overpass, Depends(get_overpass)]
 
 
 def get_signer(settings: SettingsDep) -> SessionSigner:

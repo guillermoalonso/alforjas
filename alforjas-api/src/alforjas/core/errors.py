@@ -29,3 +29,9 @@ class NotEligible(DomainError):
 
 class TooManyAttempts(DomainError):
     status_code = 429
+
+
+class Unavailable(DomainError):
+    """Un servicio de fuera (OpenStreetMap) no responde."""
+
+    status_code = 503

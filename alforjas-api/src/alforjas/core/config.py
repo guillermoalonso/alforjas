@@ -36,6 +36,13 @@ class Settings(BaseSettings):
     default_tz: str = "Europe/Madrid"
     max_upload_mb: int = 60
     keep_photo_originals: bool = True
+    # Servidores de Overpass (OpenStreetMap) para los waypoints del planificador, separados por comas.
+    # Son públicos y gratuitos; si uno está saturado o caído, se prueba el siguiente.
+    overpass_urls: Annotated[list[str], NoDecode] = [
+        "https://overpass-api.de/api/interpreter",
+        "https://overpass.private.coffee/api/interpreter",
+        "https://overpass.kumi.systems/api/interpreter",
+    ]
 
     # ── Operación ────────────────────────────────────────────────────
     log_level: str = "INFO"
@@ -51,7 +58,7 @@ class Settings(BaseSettings):
     def _empty_is_off(cls, v: object) -> object:
         return v or None  # `MCP_TOKEN=` (y los demás) en el .env significa apagado
 
-    @field_validator("cors_origins", mode="before")
+    @field_validator("cors_origins", "overpass_urls", mode="before")
     @classmethod
     def _split_origins(cls, v: object) -> object:
         if isinstance(v, str):
